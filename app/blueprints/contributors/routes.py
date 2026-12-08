@@ -8,14 +8,16 @@ from app.models import (
     Contributor,
     ContributionTransaction,
     CollectionType,
-
+    TransactionStatus,
     UserRole,
     AuditAction,
+    ContributorAnnualMukululoTarget,
 )
 from app.services.totals import contributor_detail_total
 from app.services.contributors import find_exact, find_similar
 from app.services.audit import log_audit
-from app.utils import roles_required
+from app.utils import roles_required, parse_amount_ugx
+from app.services.mukululo_statement import build_statement_for, get_target
 from app.blueprints.contributors.forms import ContributorForm
 
 contributors_bp = Blueprint("contributors", __name__, url_prefix="/contributors")
@@ -102,6 +104,18 @@ def profile(contributor_id):
         txn_query = txn_query.filter(ContributionTransaction.collection_type == CollectionType[collection_type])
 
     transactions = txn_query.order_by(ContributionTransaction.date.desc()).all()
+    # Headline Mukululo figure = exactly what the printed statement shows
+    # (finalized historical book detail + active entries), so the two agree.
+    stmt = build_statement_for(contributor, start, end)
+    target = get_target(contributor.id, year)
+    target_view = None
+    if target is not None:
+        target_view = {
+            "amount": target.amount, "note": target.note, "contributed": stmt.total,
+            "remaining": max(0, target.amount - stmt.total),
+            "percent": int(round(stmt.total * 100 / target.amount)),
+        }
+    book_lines = [l for l in stmt.lines if l.source == "Historical book"]
 
     return render_template(
         "contributors/profile.html",
@@ -112,6 +126,11 @@ def profile(contributor_id):
         sunday_total=sunday_total,
         overall_total=mukululo_total + friday_total + sunday_total,
         transactions=transactions,
+        statement_total=stmt.total,
+        statement_count=stmt.count,
+        book_lines=book_lines,
+        target=target_view,
+        type_filter=collection_type if collection_type in CollectionType.__members__ else "",
         can_edit=current_user.role in (UserRole.ADMIN, UserRole.DATA_ENTRY),
         reason_required=current_user.role != UserRole.ADMIN,
         return_to=request.full_path.rstrip("?"),
@@ -142,3 +161,59 @@ def edit_contributor(contributor_id):
         return redirect(url_for("contributors.profile", contributor_id=contributor.id))
 
     return render_template("contributors/edit.html", form=form, contributor=contributor)
+
+
+@contributors_bp.route("/<int:contributor_id>/target", methods=["POST"])
+@login_required
+@roles_required(*MANAGE_ROLES)
+def set_target(contributor_id):
+    """Optional declared annual Mukululo target. Presentation only: it is
+    never read by any accounting calculation."""
+    contributor = db.session.get(Contributor, contributor_id)
+    if not contributor:
+        flash("Contributor not found.", "danger")
+        return redirect(url_for("contributors.list_contributors"))
+    year = request.form.get("year", type=int)
+    back = url_for("contributors.profile", contributor_id=contributor.id, year=year or date.today().year)
+    if not year or not 2000 <= year <= 2100:
+        flash("Choose a valid year.", "danger")
+        return redirect(back)
+    try:
+        amount = parse_amount_ugx(request.form.get("amount"))
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(back)
+    note = (request.form.get("note") or "").strip()[:300] or None
+
+    target = get_target(contributor.id, year)
+    if target is None:
+        target = ContributorAnnualMukululoTarget(contributor_id=contributor.id, year=year, amount=amount,
+                                                 note=note, created_by_id=current_user.id)
+        db.session.add(target)
+        db.session.flush()
+        log_audit("ContributorAnnualMukululoTarget", target.id, AuditAction.CREATE,
+                  after={"contributor_id": contributor.id, "year": year, "amount": amount, "note": note})
+    else:
+        before = {"amount": target.amount, "note": target.note}
+        target.amount, target.note = amount, note
+        target.updated_by_id, target.updated_at = current_user.id, datetime.utcnow()
+        log_audit("ContributorAnnualMukululoTarget", target.id, AuditAction.EDIT, before=before,
+                  after={"amount": amount, "note": note})
+    db.session.commit()
+    flash(f"Target for {year} saved.", "success")
+    return redirect(back)
+
+
+@contributors_bp.route("/<int:contributor_id>/target/<int:year>/remove", methods=["POST"])
+@login_required
+@roles_required(*MANAGE_ROLES)
+def remove_target(contributor_id, year):
+    target = get_target(contributor_id, year)
+    if target is not None:
+        log_audit("ContributorAnnualMukululoTarget", target.id, AuditAction.VOID,
+                  before={"contributor_id": contributor_id, "year": year, "amount": target.amount,
+                          "note": target.note})
+        db.session.delete(target)
+        db.session.commit()
+        flash(f"Target for {year} removed.", "success")
+    return redirect(url_for("contributors.profile", contributor_id=contributor_id, year=year))

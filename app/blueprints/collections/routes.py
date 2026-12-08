@@ -45,11 +45,19 @@ def entry():
     if collection_type not in CollectionType.__members__:
         collection_type = "MUKULULO"
 
+    prefill = None
+    prefill_id = request.args.get("contributor_id", type=int)
+    if prefill_id:
+        candidate = db.session.get(Contributor, prefill_id)
+        if candidate is not None and candidate.active and candidate.merged_into_id is None:
+            prefill = candidate
+
     return render_template(
         "collections/entry.html",
         selected_date=selected_date,
         collection_type=collection_type,
         totals=day_totals(selected_date),
+        prefill=prefill,
     )
 
 

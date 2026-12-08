@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}{{ batch.name }}{% endblock %}
+{% set next_url = request.full_path.rstrip('?') %}
+{% set flag_labels = {'CUTOVER': 'On/after go-live', 'POSSIBLE_DUPLICATE': 'Possible duplicate', 'OVERLAPS_BACKENTRY': 'Overlaps back-entry'} %}
+{% block content %}
+{% call page_head(batch.name, batch.description) %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.index') }}"><i class="bi bi-arrow-left"></i> Batches</a>
+  {% if not batch.is_finalized %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('historical.import_rows', batch_id=batch.id) }}"><i class="bi bi-upload"></i> Import</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('historical.new_entry', batch_id=batch.id) }}"><i class="bi bi-plus-lg"></i> Add row</a>
+    {% if is_admin %}<a class="btn btn-success" href="{{ url_for('historical.finalize', batch_id=batch.id) }}"><i class="bi bi-lock"></i> Finalize</a>{% endif %}
+  {% elif is_admin %}
+    <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#reopenModal"><i class="bi bi-unlock"></i> Reopen</button>
+  {% endif %}
+{% endcall %}
+
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <span class="badge {{ 'badge-soft-ok' if batch.is_finalized else 'badge-soft-warn' }} fs-6">{{ 'Finalized' if batch.is_finalized else 'Draft' }}</span>
+  <span class="text-muted small">{{ counts.entries }} entries &middot; {{ counts.matched }} matched &middot; {{ counts.unmatched }} unmatched &middot; <span class="num">{{ counts.amount | ugx }}</span> in book detail</span>
+</div>
+
+{% if is_admin and not batch.is_finalized and n_suggest_all %}
+<form method="post" action="{{ url_for('historical.confirm_all_aliases', batch_id=batch.id) }}" class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <span><i class="bi bi-link-45deg"></i> {{ n_suggest_all }} remembered match{{ '' if n_suggest_all == 1 else 'es' }} ready to confirm.</span>
+  <button class="btn btn-sm btn-success" type="submit">Confirm all</button>
+</form>
+{% endif %}
+
+<form method="get" class="filter-bar mb-3">
+  <input type="hidden" name="f" value="{{ flt }}">
+  <div class="field" style="flex: 3 1 200px;"><label class="form-label" for="q">Book name</label><input id="q" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search"></div>
+  <div class="field narrow"><button class="btn btn-outline-secondary w-100" type="submit">Search</button></div>
+</form>
+<div class="segmented mb-3">
+  {% for key, label in [('all', 'All'), ('unmatched', 'Unmatched'), ('matched', 'Matched'), ('flagged', 'Review'), ('excluded', 'Excluded')] %}
+  <a href="{{ url_for('historical.batch_detail', batch_id=batch.id, f=key, q=q or None) }}" class="{{ 'active' if flt == key }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% for e in entries %}
+{% set fl = flags.get(e.id, []) %}
+{% set sug = suggestions.get(e.id) %}
+<article class="book-entry {{ 'is-excluded' if e.excluded }} {{ 'is-matched' if e.contributor_id and not e.excluded }} {{ 'is-flagged' if fl and not e.excluded }}" id="entry-{{ e.id }}">
+  <div class="book-grid">
+    <div class="min-w-0">
+      <div class="book-label">Book name</div>
+      <div class="book-name">{{ e.book_name }}</div>
+      <div class="small text-muted mt-1">
+        {{ e.collection_date.strftime('%d %b %Y') }} &middot; <span class="badge text-bg-light">{{ e.collection_type.value.title() }}</span>
+        &middot; p.{{ e.source_page }}{% if e.source_row %} r.{{ e.source_row }}{% endif %}
+      </div>
+      <div class="fw-bold num mt-1">{{ e.amount | ugx }}</div>
+      <div class="d-flex flex-wrap gap-1 mt-1">
+        {% for f in fl %}<span class="badge badge-soft-warn">{{ flag_labels[f] }}</span>{% endfor %}
+        {% if e.excluded %}<span class="badge badge-soft-muted">Excluded{% if e.excluded_reason %}: {{ e.excluded_reason }}{% endif %}</span>{% endif %}
+        {% if e.note %}<span class="small text-muted">{{ e.note }}</span>{% endif %}
+      </div>
+    </div>
+
+    <div>
+      <div class="book-label">Match to contributor</div>
+      {% if e.contributor_id %}
+        <div class="match-box">
+          <div class="fw-semibold">{{ e.contributor.name }}</div>
+          <div class="small text-muted">{{ 'Remembered match, confirmed' if e.match_source == 'ALIAS' else 'Admin match' }}</div>
+        </div>
+      {% elif sug %}
+        <div class="match-box suggest">
+          <div class="small text-muted">Remembered match</div>
+          <div class="fw-semibold">{{ sug.contributor.name }}</div>
+        </div>
+      {% else %}
+        <div class="match-box empty text-muted">Not matched</div>
+      {% endif %}
+
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        {% if is_admin and not batch.is_finalized and not e.excluded %}
+          {% if sug and not e.contributor_id %}
+          <form method="post" action="{{ url_for('historical.confirm_alias', entry_id=e.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next_url }}">
+            <button class="btn btn-sm btn-success" type="submit"><i class="bi bi-check2"></i> Confirm</button>
+          </form>
+          {% endif %}
+          <button class="btn btn-sm {{ 'btn-outline-secondary' if (sug or e.contributor_id) else 'btn-success' }}" type="button"
+                  data-bs-toggle="modal" data-bs-target="#matchModal"
+                  data-match-url="{{ url_for('historical.match', entry_id=e.id) }}"
+                  data-book-name="{{ e.book_name }}" data-same="{{ [same_name.get(e.book_name_normalized, 0) - (0 if e.contributor_id else 1), 0] | max }}"
+                  data-next="{{ next_url }}">{{ 'Change' if e.contributor_id else ('Other' if sug else 'Match') }}</button>
+          {% if e.contributor_id %}
+          <form method="post" action="{{ url_for('historical.unmatch', entry_id=e.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next_url }}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Unmatch</button>
+          </form>
+          {% endif %}
+        {% endif %}
+
+        {% if not batch.is_finalized %}
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('historical.edit_entry', entry_id=e.id) }}">Edit</a>
+          {% if is_admin %}
+            {% if 'POSSIBLE_DUPLICATE' in fl %}
+            <form method="post" action="{{ url_for('historical.keep_duplicate', entry_id=e.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next_url }}">
+              <button class="btn btn-sm btn-outline-secondary" type="submit" title="This is a separate contribution">Keep</button>
+            </form>
+            {% endif %}
+            {% if e.excluded %}
+            <form method="post" action="{{ url_for('historical.include', entry_id=e.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next_url }}">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Restore</button>
+            </form>
+            {% else %}
+            <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#excludeModal"
+                    data-exclude-url="{{ url_for('historical.exclude', entry_id=e.id) }}" data-book-name="{{ e.book_name }}" data-next="{{ next_url }}">Exclude</button>
+            {% endif %}
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</article>
+{% else %}
+<div class="card"><div class="p-4 text-center text-muted">No entries here{% if flt != 'all' or q %} for this filter{% endif %}.{% if not batch.is_finalized %} <a href="{{ url_for('historical.import_rows', batch_id=batch.id) }}">Import rows</a>.{% endif %}</div></div>
+{% endfor %}
+
+{% if pages > 1 %}
+<nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pages">
+  <a class="btn btn-outline-secondary {{ 'disabled' if page <= 1 }}" href="{{ url_for('historical.batch_detail', batch_id=batch.id, f=flt, q=q or None, page=page - 1) }}"><i class="bi bi-chevron-left"></i> Prev</a>
+  <span class="small text-muted">Page {{ page }} of {{ pages }} &middot; {{ total }} entries</span>
+  <a class="btn btn-outline-secondary {{ 'disabled' if page >= pages }}" href="{{ url_for('historical.batch_detail', batch_id=batch.id, f=flt, q=q or None, page=page + 1) }}">Next <i class="bi bi-chevron-right"></i></a>
+</nav>
+{% endif %}
+
+{% if is_admin %}
+<div class="modal fade" id="matchModal" tabindex="-1" aria-labelledby="matchTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form class="modal-content" method="post" id="matchForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="">
+      <input type="hidden" name="contributor_id" id="matchContributorId" value="">
+      <div class="modal-header">
+        <div class="min-w-0"><div class="book-label">Book name</div><h2 class="modal-title h5 text-break" id="matchTitle"></h2></div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="matchSearch">Match to contributor</label>
+        <input type="search" class="form-control form-control-lg mb-2" id="matchSearch" placeholder="Search existing contributors" autocomplete="off"
+               data-search-url="{{ url_for('historical.contributor_search') }}">
+        <div id="matchResults" aria-live="polite"></div>
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" name="remember" value="1" id="matchRemember" checked>
+          <label class="form-check-label" for="matchRemember">Remember this exact name</label>
+        </div>
+        <div class="form-check mt-2 d-none" id="matchSameWrap">
+          <input class="form-check-input" type="checkbox" name="apply_same" value="1" id="matchSame">
+          <label class="form-check-label" for="matchSame">Also match <span id="matchSameCount"></span> <span id="matchSameNoun">other entries</span> with this exact name</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-success" id="matchSave" disabled>Match</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="excludeModal" tabindex="-1" aria-labelledby="excludeTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" id="excludeForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="">
+      <div class="modal-header"><h2 class="modal-title h5" id="excludeTitle">Exclude entry</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <p class="fw-semibold text-break mb-2" id="excludeName"></p>
+        <label class="form-label" for="excludeReason">Reason</label>
+        <input class="form-control" id="excludeReason" name="reason" required minlength="3" maxlength="500" placeholder="e.g. repeated page">
+        <p class="form-text mb-0">Excluded entries never appear in statements. You can restore it while the batch is a draft.</p>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Exclude</button></div>
+    </form>
+  </div>
+</div>
+
+{% if batch.is_finalized %}
+<div class="modal fade" id="reopenModal" tabindex="-1" aria-labelledby="reopenTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ url_for('historical.reopen', batch_id=batch.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-header"><h2 class="modal-title h5" id="reopenTitle">Reopen batch</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <label class="form-label" for="reopenReason">Reason</label>
+        <input class="form-control" id="reopenReason" name="reason" required minlength="5" maxlength="500">
+        <p class="form-text mb-0">While reopened, its entries stop appearing in statements until it is finalized again. The reason is audited.</p>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success">Reopen</button></div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if is_admin %}<script src="{{ url_for('static', filename='js/historical_match.js', v=asset_version) }}"></script>{% endif %}
+{% endblock %}

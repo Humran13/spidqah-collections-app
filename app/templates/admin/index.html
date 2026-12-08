@@ -1,14 +1,22 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_head, tile %}
 {% block title %}Admin{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Admin</h1>
-<div class="list-group">
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.users_list') }}">Users</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.historical_totals_list') }}">Historical Official Totals</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.settings') }}">Settings (go-live date, organization)</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.pwa_settings') }}">App name &amp; logo (installed app)</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.merge_contributors') }}">Merge Duplicate Contributors</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.audit_log') }}">Audit Log</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('banking.overview') }}">Bank Accounts</a>
+{% call page_head('Admin') %}{% endcall %}
+<h2 class="section-title mt-0">People &amp; settings</h2>
+<div class="tile-grid">
+  {{ tile(url_for('admin.users_list'), 'bi-person-gear', 'Users', 'Roles & access') }}
+  {{ tile(url_for('admin.settings'), 'bi-sliders', 'Settings', 'Go-live date, organization') }}
+  {{ tile(url_for('admin.pwa_settings'), 'bi-phone', 'App name & logo', 'Installed app') }}
+  {{ tile(url_for('admin.merge_contributors'), 'bi-person-dash', 'Merge Duplicates', 'Contributors') }}
+</div>
+<h2 class="section-title">Records</h2>
+<div class="tile-grid">
+  {{ tile(url_for('admin.historical_totals_list'), 'bi-lock', 'Official Totals', 'Locked historical months') }}
+  {{ tile(url_for('historical.index'), 'bi-journal-text', 'Book Import', 'Historical contributor detail') }}
+  {{ tile(url_for('historical.reconciliation'), 'bi-clipboard-data', 'Historical Reconciliation', 'Official vs attributed') }}
+  {{ tile(url_for('historical.aliases'), 'bi-link-45deg', 'Remembered Matches', 'Book name aliases') }}
+  {{ tile(url_for('banking.overview'), 'bi-bank', 'Bank Accounts', 'Balances') }}
+  {{ tile(url_for('admin.audit_log'), 'bi-shield-check', 'Audit Log', 'Every change') }}
 </div>
 {% endblock %}

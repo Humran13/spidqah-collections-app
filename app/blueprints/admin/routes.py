@@ -330,13 +330,34 @@ def merge_contributors():
         )
         source.merged_into_id = target.id
         source.active = False
+        extra = _repoint_historical_attribution(source, target)
         log_audit("Contributor", source.id, AuditAction.MERGE, before={"name": source.name},
-                   after={"merged_into": target.name, "transactions_moved": moved})
+                   after={"merged_into": target.name, "transactions_moved": moved, **extra})
         db.session.commit()
         flash(f'"{source.name}" merged into "{target.name}" ({moved} transaction(s) moved). Transaction history preserved.', "success")
         return redirect(url_for("contributors.profile", contributor_id=target.id))
 
     return render_template("admin/merge_contributors.html", form=form)
+
+
+def _repoint_historical_attribution(source, target):
+    """Keep historical book attribution, remembered aliases and optional
+    targets attached to the surviving contributor when two are merged.
+    Moves references only - no amounts are created, changed or removed."""
+    from app.models import (HistoricalBookEntry, HistoricalBookAlias, ContributorAnnualMukululoTarget)
+    entries = HistoricalBookEntry.query.filter_by(contributor_id=source.id).update(
+        {"contributor_id": target.id}, synchronize_session=False)
+    aliases = HistoricalBookAlias.query.filter_by(contributor_id=source.id).update(
+        {"contributor_id": target.id}, synchronize_session=False)
+    targets_moved = 0
+    for tgt in ContributorAnnualMukululoTarget.query.filter_by(contributor_id=source.id).all():
+        clash = ContributorAnnualMukululoTarget.query.filter_by(contributor_id=target.id, year=tgt.year).first()
+        if clash is None:
+            tgt.contributor_id = target.id
+            targets_moved += 1
+        else:
+            db.session.delete(tgt)  # the surviving contributor's own declared target wins
+    return {"book_entries_moved": entries, "aliases_moved": aliases, "targets_moved": targets_moved}
 
 
 # --- PWA / app appearance -----------------------------------------------------

@@ -1,6 +1,6 @@
 {% macro field(f, autofocus=False, placeholder=None) %}
 <div class="mb-3">
-  {{ f.label(class_="form-label fw-semibold") }}
+  {{ f.label(class_="form-label") }}
   {% if f.type == 'BooleanField' %}
     <div class="form-check">
       {{ f(class_="form-check-input", **({"autofocus": True} if autofocus else {})) }}
@@ -13,6 +13,50 @@
   {% for error in f.errors %}
     <div class="text-danger small mt-1">{{ error }}</div>
   {% endfor %}
+</div>
 {% endmacro %}
 
 {% macro money(amount) %}{{ amount | ugx }}{% endmacro %}
+
+{# Page title row. Call with {% call page_head('Title', 'optional subtitle') %}actions{% endcall %} #}
+{% macro page_head(title, subtitle=None) %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{ title }}</h1>
+    {% if subtitle %}<p class="page-sub">{{ subtitle }}</p>{% endif %}
+  </div>
+  {% if caller %}<div class="page-actions">{{ caller() }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{# Navigation tile: icon, short title, short subtitle. #}
+{% macro tile(href, icon, title, sub=None) %}
+<a class="tile" href="{{ href }}">
+  <span class="tile-icon"><i class="bi {{ icon }}"></i></span>
+  <span class="min-w-0"><span class="tile-title d-block">{{ title }}</span>{% if sub %}<span class="tile-sub d-block">{{ sub }}</span>{% endif %}</span>
+  <i class="bi bi-chevron-right"></i>
+</a>
+{% endmacro %}
+
+{% macro avatar(name) %}<span class="person-avatar" aria-hidden="true">{{ (name or '?')[:1] | upper }}</span>{% endmacro %}
+
+{# Reconciliation / review status chip. #}
+{% macro status_chip(status) %}
+  {% set cls = {'RECONCILED': 'badge-soft-ok', 'PARTIAL': 'badge-soft-warn', 'REVIEW': 'badge-soft-bad'}.get(status, 'badge-soft-muted') %}
+  <span class="badge {{ cls }}">{{ status }}</span>
+{% endmacro %}
+
+{# Collections section tabs: Enter | Today | Daily Close. #}
+{% macro collect_tabs(active) %}
+<div class="mb-3 no-print">
+  <div class="segmented" role="tablist">
+    {% if current_user.role.value in ['ADMIN', 'DATA_ENTRY', 'COLLECTOR'] %}
+    <a href="{{ url_for('collections.entry') }}" class="{{ 'active' if active == 'entry' }}">Enter</a>
+    {% endif %}
+    <a href="{{ url_for('collections.history') }}" class="{{ 'active' if active == 'today' }}">Entries</a>
+    {% if current_user.role.value in ['ADMIN', 'DATA_ENTRY'] %}
+    <a href="{{ url_for('collections.session_close') }}" class="{{ 'active' if active == 'close' }}">Daily Close</a>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}

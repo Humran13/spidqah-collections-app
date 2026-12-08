@@ -1,0 +1,53 @@
+{# One contributor's Mukululo statement. Context: stmt, statement_title, generated. Mukululo only. #}
+<section class="statement-sheet" aria-label="Mukululo statement for {{ stmt.contributor.name }}">
+  <div class="st-head">
+    {% if pwa_has_logo %}<img class="st-logo" src="{{ url_for('pwa.icon', name='icon-192.png', v=pwa_version) }}" alt="">{% endif %}
+    <div>
+      <div class="st-org">{{ statement_title }}</div>
+      <div class="st-title">MUKULULO CONTRIBUTOR STATEMENT</div>
+    </div>
+  </div>
+
+  <div class="st-name">{{ stmt.contributor.name }}</div>
+  <div class="st-period">Reporting period: {{ stmt.start.strftime('%d %b %Y') }}{% if stmt.start != stmt.end %} &ndash; {{ stmt.end.strftime('%d %b %Y') }}{% endif %}</div>
+
+  <div class="st-kpis">
+    <div><div class="k-label">Total Mukululo contributed</div><div class="k-value k-big">{{ stmt.total | ugx }}</div></div>
+    <div><div class="k-label">Contributions</div><div class="k-value">{{ stmt.count }}</div></div>
+    <div><div class="k-label">First contribution</div><div class="k-value">{{ stmt.first_date.strftime('%d %b %Y') if stmt.first_date else '—' }}</div></div>
+    <div><div class="k-label">Latest contribution</div><div class="k-value">{{ stmt.latest_date.strftime('%d %b %Y') if stmt.latest_date else '—' }}</div></div>
+  </div>
+
+  {% if stmt.target %}
+  <div class="st-target">
+    <div><div class="k-label">Annual target {{ stmt.target.year }}</div><div class="k-value">{{ stmt.target.amount | ugx }}</div></div>
+    <div><div class="k-label">Contributed</div><div class="k-value">{{ stmt.target.contributed | ugx }}</div></div>
+    <div><div class="k-label">Remaining</div><div class="k-value">{{ stmt.target.remaining | ugx }}</div></div>
+    <div><div class="k-label">Progress</div><div class="k-value">{{ stmt.target.percent }}%</div></div>
+  </div>
+  {% endif %}
+
+  {% if stmt.lines %}
+  <table class="st-table">
+    <thead>
+      <tr><th>Contribution date</th><th class="num">Amount</th><th>Reported / entered on</th><th class="st-col-source">Source</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      {% for l in stmt.lines %}
+      <tr>
+        <td>{{ l.date.strftime('%d %b %Y') }}</td>
+        <td class="num">{{ l.amount | ugx }}</td>
+        <td>{{ l.entered_on.strftime('%d %b %Y') if l.entered_on else '—' }}</td>
+        <td class="src st-col-source">{{ l.source }}{% if l.reference %}<small>{{ l.reference }}</small>{% endif %}</td>
+        <td>{{ l.note or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="st-empty">No Mukululo contributions recorded in this period.</div>
+  {% endif %}
+
+  <div class="st-total"><span>TOTAL MUKULULO</span><span class="num">{{ stmt.total | ugx }}</span></div>
+  <div class="st-foot"><span>Generated {{ generated }}</span><span>{{ statement_title }}</span></div>
+</section>

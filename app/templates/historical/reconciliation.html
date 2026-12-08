@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, status_chip %}
+{% block title %}Historical Reconciliation{% endblock %}
+{% set months = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
+{% block content %}
+{% call page_head('Historical Reconciliation', 'Official totals vs. contributor detail from the book') %}
+  <form method="get" class="d-flex gap-2">
+    <select name="year" class="form-select form-select-sm w-auto" onchange="this.form.submit()" aria-label="Year">
+      <option value="">All years</option>
+      {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </form>
+{% endcall %}
+
+<p class="text-muted small">A difference is not an error: money not written against a named person simply stays <strong>unattributed</strong>. Official totals are the accounting truth and are never changed here.</p>
+
+{% if rows %}
+<div class="d-lg-none">
+  {% for r in rows %}
+  <div class="mobile-row-card">
+    <div class="mrc-top">
+      <div><div class="mrc-title">{{ months[r.month] }} {{ r.year }} &middot; {{ r.type.value.title() }}</div>
+        <div class="mrc-meta">{{ r.matched_n }} matched &middot; {{ r.unmatched_n }} unmatched{% if r.dups %} &middot; {{ r.dups }} possible dup{% endif %}{% if r.cutover %} &middot; {{ r.cutover }} after go-live{% endif %}</div></div>
+      <div>{{ status_chip(r.status) }}</div>
+    </div>
+    <div class="row g-2 mt-1 small">
+      <div class="col-4"><div class="text-muted">Official</div><div class="fw-bold num">{{ r.official | ugx }}</div></div>
+      <div class="col-4"><div class="text-muted">Attributed</div><div class="fw-bold num">{{ r.attributed | ugx }}</div></div>
+      <div class="col-4"><div class="text-muted">Unattributed</div><div class="fw-bold num">{{ r.difference | ugx }}</div></div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card d-none d-lg-block">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead><tr><th>Month</th><th>Fund</th><th class="text-end">Official total</th><th class="text-end">Attributed detail</th><th class="text-end">Unattributed</th><th class="text-end">Matched</th><th class="text-end">Unmatched</th><th class="text-end">Possible dup.</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="fw-semibold">{{ months[r.month] }} {{ r.year }}</td><td>{{ r.type.value.title() }}</td>
+          <td class="text-end">{{ r.official | ugx }}</td>
+          <td class="text-end">{{ r.attributed | ugx }}{% if r.pending %}<div class="small text-muted">+ {{ r.pending | ugx }} in drafts</div>{% endif %}</td>
+          <td class="text-end">{{ r.difference | ugx }}</td>
+          <td class="text-end">{{ r.matched_n }}</td><td class="text-end">{{ r.unmatched_n }}</td><td class="text-end">{{ r.dups }}</td>
+          <td>{{ status_chip(r.status) }}{% if r.cutover %} <span class="badge badge-soft-warn">after go-live</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="p-4 text-center text-muted">No historical totals or book detail yet.</div></div>
+{% endif %}
+{% endblock %}

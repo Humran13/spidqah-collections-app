@@ -24,3 +24,8 @@ contributors-list.txt
 *.dump
 /backups/
 /uploads/
+
+# Real historical book transcriptions must never be committed
+private/
+*.private.csv
+*.private.json

@@ -31,6 +31,7 @@ def create_app(config_name=None):
     from app.blueprints.reports.routes import reports_bp
     from app.blueprints.admin.routes import admin_bp
     from app.blueprints.pwa.routes import pwa_bp
+    from app.blueprints.historical.routes import historical_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(pwa_bp)
@@ -40,6 +41,7 @@ def create_app(config_name=None):
     app.register_blueprint(banking_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(historical_bp)
 
     from flask_login import current_user
 
@@ -83,6 +85,7 @@ def create_app(config_name=None):
             "app_name": pwa["app_name"],
             "short_name": pwa["short_name"],
             "pwa_version": pwa["version"],
+            "pwa_has_logo": pwa.get("has_logo", False),
             "asset_version": app.config["ASSET_VERSION"],
         }
 

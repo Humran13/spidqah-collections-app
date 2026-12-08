@@ -474,6 +474,149 @@ class BankReconciliation(db.Model):
 
 
 # ---------------------------------------------------------------------------
+# Historical book detail (NON-POSTING attribution layer)
+#
+# These tables explain WHO contributed portions of money that is ALREADY
+# inside HistoricalOfficialMonthlyTotal. They are deliberately not
+# ContributionTransaction rows and nothing in app.services.totals,
+# banking, daily close or reconciliation ever reads them - there is no
+# code path from here into any accounting figure. See
+# app/services/historical_book.py.
+# ---------------------------------------------------------------------------
+
+class BookBatchStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    FINALIZED = "FINALIZED"
+
+
+class HistoricalBookBatch(db.Model):
+    __tablename__ = "historical_book_batches"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(150), nullable=False)
+    description = db.Column(db.String(500), nullable=True)
+    status = db.Column(db.Enum(BookBatchStatus, name="book_batch_status", native_enum=False, length=20),
+                       nullable=False, default=BookBatchStatus.DRAFT)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    finalized_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    finalized_at = db.Column(db.DateTime, nullable=True)
+    finalize_note = db.Column(db.String(500), nullable=True)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    finalized_by = db.relationship("User", foreign_keys=[finalized_by_id])
+    entries = db.relationship("HistoricalBookEntry", back_populates="batch", lazy="dynamic")
+
+    @property
+    def is_finalized(self):
+        return self.status == BookBatchStatus.FINALIZED
+
+
+class HistoricalBookEntry(db.Model):
+    """One transcribed line of the old handwritten collection book.
+
+    ``contributor_id`` stays NULL until an Admin explicitly matches the row.
+    Never populated by fuzzy matching. ``amount`` is integer UGX.
+    """
+    __tablename__ = "historical_book_entries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    batch_id = db.Column(db.Integer, db.ForeignKey("historical_book_batches.id"), nullable=False, index=True)
+
+    source_page = db.Column(db.String(50), nullable=False)
+    source_row = db.Column(db.String(50), nullable=True)
+
+    collection_date = db.Column(db.Date, nullable=False, index=True)
+    collection_type = db.Column(db.Enum(CollectionType, name="book_collection_type", native_enum=False, length=20),
+                                nullable=False, index=True)
+
+    book_name = db.Column(db.String(200), nullable=False)             # exactly as transcribed
+    book_name_normalized = db.Column(db.String(200), nullable=False, index=True)  # lookup only
+    amount = db.Column(db.Integer, nullable=False)
+    reported_date = db.Column(db.Date, nullable=True)                  # only when genuinely known
+    note = db.Column(db.String(500), nullable=True)
+
+    # Identity match - explicit Admin action only.
+    contributor_id = db.Column(db.Integer, db.ForeignKey("contributors.id"), nullable=True, index=True)
+    match_source = db.Column(db.String(20), nullable=True)            # "MANUAL" | "ALIAS" when matched
+    matched_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    matched_at = db.Column(db.DateTime, nullable=True)
+
+    # Duplicate / review controls.
+    source_fingerprint = db.Column(db.String(64), nullable=False, unique=True)
+    row_fingerprint = db.Column(db.String(64), nullable=False, index=True)
+    duplicate_reviewed = db.Column(db.Boolean, nullable=False, default=False)
+
+    excluded = db.Column(db.Boolean, nullable=False, default=False)
+    excluded_reason = db.Column(db.String(500), nullable=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+
+    batch = db.relationship("HistoricalBookBatch", back_populates="entries")
+    contributor = db.relationship("Contributor", foreign_keys=[contributor_id])
+    matched_by = db.relationship("User", foreign_keys=[matched_by_id])
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_book_entry_amount_positive"),
+        Index("ix_book_entries_date_type", "collection_date", "collection_type"),
+    )
+
+    @property
+    def is_matched(self):
+        return self.contributor_id is not None
+
+
+class HistoricalBookAlias(db.Model):
+    """An Admin-confirmed EXACT book-name -> contributor mapping, remembered
+    for later identical labels. Only ever created by an explicit Admin
+    action; used to pre-fill a suggestion, never to attribute silently."""
+    __tablename__ = "historical_book_aliases"
+
+    id = db.Column(db.Integer, primary_key=True)
+    book_name_normalized = db.Column(db.String(200), nullable=False, unique=True)
+    display_name = db.Column(db.String(200), nullable=False)
+    contributor_id = db.Column(db.Integer, db.ForeignKey("contributors.id"), nullable=False, index=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+
+    contributor = db.relationship("Contributor", foreign_keys=[contributor_id])
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+
+class ContributorAnnualMukululoTarget(db.Model):
+    """Optional declared yearly Mukululo target. Presentation only - zero
+    accounting effect, never required."""
+    __tablename__ = "contributor_annual_mukululo_targets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    contributor_id = db.Column(db.Integer, db.ForeignKey("contributors.id"), nullable=False, index=True)
+    year = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    note = db.Column(db.String(300), nullable=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+
+    contributor = db.relationship("Contributor", foreign_keys=[contributor_id])
+
+    __table_args__ = (
+        UniqueConstraint("contributor_id", "year", name="uq_target_contributor_year"),
+        CheckConstraint("amount > 0", name="ck_target_amount_positive"),
+        CheckConstraint("year >= 2000 AND year <= 2100", name="ck_target_year_range"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Audit Log (generic, used across the app for financially sensitive changes)
 # ---------------------------------------------------------------------------
 

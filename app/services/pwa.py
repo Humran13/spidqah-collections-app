@@ -73,6 +73,15 @@ def get_pwa_settings() -> dict:
     }
 
 
+def get_logo_bytes():
+    """The stored logo master (PNG bytes) or None. Read-only; used by reports."""
+    path = _logo_path()
+    if os.path.isfile(path):
+        with open(path, "rb") as fh:
+            return fh.read()
+    return None
+
+
 def _bump_version(user_id=None):
     set_setting(VERSION_KEY, secrets.token_hex(6), user_id=user_id)
 

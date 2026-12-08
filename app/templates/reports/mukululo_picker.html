@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, avatar %}
+{% block title %}Mukululo Statements{% endblock %}
+{% block content %}
+{% call page_head('Mukululo Statements', 'Choose a contributor') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('reports.agm_statements') }}"><i class="bi bi-files"></i> AGM batch</a>
+{% endcall %}
+<form class="filter-bar mb-3" method="get" action="{{ url_for('reports.mukululo_statement_picker') }}">
+  <div class="field" style="flex: 3 1 240px;">
+    <label class="form-label" for="pick">Contributor</label>
+    <input id="pick" type="search" class="form-control" placeholder="Search name" autocomplete="off" data-filter-target="#pick-list">
+  </div>
+  <div class="field narrow">
+    <label class="form-label" for="p-year">Year</label>
+    <select id="p-year" name="year" class="form-select">
+      {% for y in range(start.year - 6, start.year + 3) %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </div>
+</form>
+<div class="card overflow-hidden" id="pick-list">
+  {% for c in contributors %}
+  <a class="person-row person-link text-decoration-none" data-name="{{ c.name | lower }}"
+     href="{{ url_for('reports.mukululo_statement', contributor_id=c.id, **filter_args) }}" style="padding:0.7rem 1rem;">
+    {{ avatar(c.name) }}<span class="person-name">{{ c.name }}</span><i class="bi bi-chevron-right ms-auto text-muted"></i>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    var box = document.getElementById('pick'), rows = document.querySelectorAll('#pick-list [data-name]');
+    var year = document.getElementById('p-year');
+    box.addEventListener('input', function () {
+      var q = box.value.trim().toLowerCase();
+      rows.forEach(function (r) { r.style.display = r.dataset.name.indexOf(q) === -1 ? 'none' : ''; });
+    });
+    year.addEventListener('change', function () {
+      rows.forEach(function (r) { r.href = r.href.replace(/([?&])year=\d+/, '$1year=' + year.value); });
+    });
+  })();
+</script>
+{% endblock %}

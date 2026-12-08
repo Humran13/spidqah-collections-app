@@ -1,38 +1,39 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_head, avatar %}
 {% block title %}Contributors{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-  <h1 class="h4 mb-0">Contributors</h1>
+{% call page_head('Contributors', contributors | length ~ ' shown') %}
   {% if current_user.role.value in ['ADMIN', 'DATA_ENTRY'] %}
-  <a href="{{ url_for('contributors.new_contributor') }}" class="btn btn-success"><i class="bi bi-person-plus"></i> Add Contributor</a>
+  <a href="{{ url_for('contributors.new_contributor') }}" class="btn btn-success"><i class="bi bi-person-plus"></i> Add</a>
   {% endif %}
-</div>
+{% endcall %}
 
-<form class="row g-2 mb-3" method="get">
-  <div class="col-8 col-md-4">
-    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search name...">
+<form class="filter-bar mb-3" method="get" role="search">
+  <div class="field" style="flex: 3 1 220px;">
+    <label class="form-label" for="q">Search</label>
+    <input type="search" id="q" name="q" value="{{ q }}" class="form-control" placeholder="Name">
   </div>
-  <div class="col-4 col-md-3">
-    <div class="form-check pt-2">
+  <div class="field narrow d-flex align-items-center" style="min-height:42px;">
+    <div class="form-check mb-0">
       <input type="checkbox" name="show_inactive" value="1" class="form-check-input" id="show_inactive" {{ "checked" if show_inactive }} onchange="this.form.submit()">
-      <label class="form-check-label" for="show_inactive">Show inactive</label>
+      <label class="form-check-label" for="show_inactive">Inactive</label>
     </div>
   </div>
-  <div class="col-12 col-md-2">
-    <button type="submit" class="btn btn-outline-secondary w-100">Search</button>
-  </div>
+  <div class="field narrow"><button type="submit" class="btn btn-outline-secondary w-100">Search</button></div>
 </form>
 
-<div class="card">
-  <div class="list-group list-group-flush">
-    {% for c in contributors %}
-      <a href="{{ url_for('contributors.profile', contributor_id=c.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
-        <span>{{ c.name }}{% if not c.active %} <span class="badge text-bg-secondary">inactive</span>{% endif %}</span>
-        <i class="bi bi-chevron-right text-muted"></i>
+<div class="card overflow-hidden">
+  {% for c in contributors %}
+    <div class="person-row">
+      <a href="{{ url_for('contributors.profile', contributor_id=c.id) }}" class="person-link">
+        {{ avatar(c.name) }}
+        <span class="person-name">{{ c.name }}{% if not c.active %} <span class="badge text-bg-secondary ms-1">inactive</span>{% endif %}</span>
       </a>
-    {% else %}
-      <div class="list-group-item text-muted">No contributors found.</div>
-    {% endfor %}
-  </div>
+      <a href="{{ url_for('reports.mukululo_statement', contributor_id=c.id) }}" class="btn btn-sm btn-outline-success flex-none"
+         aria-label="View report for {{ c.name }}"><i class="bi bi-file-earmark-text"></i> View report</a>
+    </div>
+  {% else %}
+    <div class="p-4 text-center text-muted">No contributors found.</div>
+  {% endfor %}
 </div>
 {% endblock %}

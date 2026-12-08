@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, status_chip %}
+{% block title %}Finalize &middot; {{ batch.name }}{% endblock %}
+{% block content %}
+{% call page_head('Finalize batch', batch.name) %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}"><i class="bi bi-arrow-left"></i> Batch</a>
+{% endcall %}
+
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">Entries</div><div class="stat-value">{{ check.entries }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">Unmatched</div><div class="stat-value">{{ check.unmatched }}</div></div></div></div>
+</div>
+
+{% if check.blockers %}
+<div class="alert alert-danger">
+  <div class="fw-semibold mb-1">To resolve before finalizing</div>
+  <ul class="mb-0 ps-3">{% for b in check.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="card mb-3">
+  <div class="card-header">Reconciliation preview</div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead><tr><th>Month</th><th>Fund</th><th class="text-end">Official</th><th class="text-end">Attributed</th><th class="text-end">Unattributed</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for r in check.reconciliation %}
+        <tr><td>{{ ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][r.month] }} {{ r.year }}</td><td>{{ r.type.value.title() }}</td>
+          <td class="text-end">{{ r.official | ugx }}</td><td class="text-end">{{ r.attributed | ugx }}</td><td class="text-end">{{ r.difference | ugx }}</td><td>{{ status_chip(r.status) }}</td></tr>
+        {% else %}<tr><td colspan="6" class="text-muted text-center py-3">Nothing to compare.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<form method="post" class="card">
+  <div class="card-body">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if check.needs_ack %}
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" name="ack" value="1" id="ack">
+      <label class="form-check-label" for="ack">I understand some historical money stays <strong>unattributed</strong>. It will not be assigned to anyone and the official totals are unchanged.</label>
+    </div>
+    {% endif %}
+    <label class="form-label" for="note">Note (optional)</label>
+    <input class="form-control mb-3" id="note" name="note" maxlength="500">
+    <button class="btn btn-success" type="submit" {{ 'disabled' if check.blockers }}><i class="bi bi-lock"></i> Finalize</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

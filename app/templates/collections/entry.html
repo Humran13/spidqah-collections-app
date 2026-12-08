@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% from "_macros.html" import collect_tabs with context %}
 {% block title %}Enter Collection{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Enter Collection</h1>
+<h1 class="page-title mb-2">Collect</h1>
+{{ collect_tabs('entry') }}
 
 <!-- Compact glanceable totals, mobile only - the full detail card lives
      further down (and is the only totals view on desktop, d-lg block). -->
@@ -18,12 +20,12 @@
       <div class="card-body">
         <form id="entry-form" autocomplete="off">
           <div class="mb-3">
-            <label class="form-label fw-semibold">Date</label>
+            <label class="form-label">Date</label>
             <input type="date" id="entry-date" class="form-control form-control-lg" value="{{ selected_date.isoformat() }}">
           </div>
 
           <div class="mb-3">
-            <label class="form-label fw-semibold d-block">Collection</label>
+            <label class="form-label d-block">Collection</label>
             <div class="btn-group w-100" role="group">
               {% for ct in ['MUKULULO', 'FRIDAY', 'SUNDAY'] %}
               <input type="radio" class="btn-check" name="collection_type_choice" id="ct-{{ ct }}" value="{{ ct }}" {{ "checked" if ct == collection_type }}>
@@ -33,19 +35,19 @@
           </div>
 
           <div class="mb-3 position-relative">
-            <label class="form-label fw-semibold">Contributor</label>
-            <input type="text" id="contributor-name" class="form-control form-control-lg" placeholder="Start typing a name...">
-            <input type="hidden" id="contributor-id">
+            <label class="form-label">Contributor</label>
+            <input type="text" id="contributor-name" class="form-control form-control-lg" placeholder="Start typing a name..." value="{{ prefill.name if prefill }}">
+            <input type="hidden" id="contributor-id" value="{{ prefill.id if prefill }}">
             <div id="contributor-suggestions" class="list-group position-absolute w-100 shadow d-none" style="z-index: 1000;"></div>
           </div>
 
           <div class="mb-3">
-            <label class="form-label fw-semibold">Amount (UGX)</label>
+            <label class="form-label">Amount (UGX)</label>
             <input type="text" inputmode="numeric" id="amount" class="form-control form-control-lg" placeholder="e.g. 5000">
           </div>
 
           <div class="mb-3">
-            <label class="form-label fw-semibold">Note (optional)</label>
+            <label class="form-label">Note (optional)</label>
             <input type="text" id="note" class="form-control">
           </div>
 
@@ -59,7 +61,7 @@
 
           <div id="entry-message"></div>
 
-          <button type="submit" class="btn btn-success btn-lg w-100">Save &amp; Add Next</button>
+          <button type="submit" class="btn btn-success btn-lg w-100">Save &amp; next</button>
         </form>
       </div>
     </div>
@@ -76,8 +78,8 @@
       </div>
     </div>
     <div class="mt-3 d-flex gap-2 flex-wrap">
-      <a href="{{ url_for('collections.history', date=selected_date.isoformat()) }}" class="btn btn-outline-secondary">View today's entries</a>
-      <a href="{{ url_for('collections.historical_entry') }}" class="btn btn-outline-secondary">Historical back-entry</a>
+      <a href="{{ url_for('collections.history', date=selected_date.isoformat()) }}" class="btn btn-outline-secondary">Entries</a>
+      <a href="{{ url_for('collections.historical_entry') }}" class="btn btn-outline-secondary">Back-entry</a>
     </div>
   </div>
 </div>

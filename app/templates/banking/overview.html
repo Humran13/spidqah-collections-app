@@ -2,14 +2,14 @@
 {% block title %}Banking{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-  <h1 class="h4 mb-0">Banking Overview</h1>
+  <h1 class="h4 mb-0">Banking</h1>
   <div class="d-flex gap-2 flex-wrap">
-    <a href="{{ url_for('banking.new_deposit') }}" class="btn btn-success">Record Deposit</a>
-    <a href="{{ url_for('banking.deposits_list') }}" class="btn btn-outline-secondary">All Deposits</a>
+    <a href="{{ url_for('banking.new_deposit') }}" class="btn btn-success"><i class="bi bi-plus-lg"></i> Deposit</a>
+    <a href="{{ url_for('banking.deposits_list') }}" class="btn btn-outline-secondary">History</a>
     <a href="{{ url_for('banking.reconciliation_list') }}" class="btn btn-outline-secondary">Reconciliation</a>
-    <a href="{{ url_for('banking.monthly_view') }}" class="btn btn-outline-secondary">Monthly View</a>
+    <a href="{{ url_for('banking.monthly_view') }}" class="btn btn-outline-secondary">Monthly</a>
     {% if current_user.role.value == 'ADMIN' %}
-    <a href="{{ url_for('banking.new_adjustment') }}" class="btn btn-outline-secondary">Adjustment</a>
+    <a href="{{ url_for('banking.new_adjustment') }}" class="btn btn-outline-secondary">Adjust</a>
     {% endif %}
   </div>
 </div>

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% from "_macros.html" import collect_tabs with context %}
 {% block title %}Collections - {{ selected_date.strftime('%d %b %Y') }}{% endblock %}
 {% block content %}
+{{ collect_tabs('today') }}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0">Entries for {{ selected_date.strftime('%d %b %Y') }}</h1>
   <form class="d-flex flex-wrap gap-2" method="get">

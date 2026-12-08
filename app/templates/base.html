@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="application-name" content="{{ short_name }}">
   <meta name="theme-color" content="#1f4e3d">
@@ -17,58 +17,89 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_version) }}">
+  {% block head %}{% endblock %}
 </head>
-<body data-sw-url="{{ url_for('pwa.service_worker') }}">
+<body data-sw-url="{{ url_for('pwa.service_worker') }}" class="{% block body_class %}{% endblock %}">
 {% if current_user.is_authenticated %}
-<nav class="navbar navbar-expand-lg navbar-dark bg-success-emphasis sticky-top">
-  <div class="container-fluid">
-    <a class="navbar-brand fw-bold" href="{{ url_for('main.dashboard') }}">{{ org_name }}</a>
-    <div class="d-flex align-items-center gap-2 ms-auto order-lg-last">
-      <button id="pwa-install-btn" class="btn btn-sm btn-light d-none" type="button">
-        <i class="bi bi-download"></i> Install app
-      </button>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMain" aria-label="Menu">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-    </div>
-    <div class="collapse navbar-collapse" id="navMain">
-      <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('main.dashboard') }}"><i class="bi bi-speedometer2"></i> Dashboard</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('collections.entry') }}"><i class="bi bi-pencil-square"></i> Enter Collection</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('collections.history') }}"><i class="bi bi-clock-history"></i> Today</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('contributors.list_contributors') }}"><i class="bi bi-people"></i> Contributors</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('banking.overview') }}"><i class="bi bi-bank"></i> Banking</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('reports.index') }}"><i class="bi bi-file-earmark-bar-graph"></i> Reports</a></li>
-        {% if current_user.role.value == 'ADMIN' %}
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-gear"></i> Admin</a></li>
-        {% endif %}
-      </ul>
-      <ul class="navbar-nav">
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('auth.change_password') }}"><i class="bi bi-key"></i> {{ current_user.display_name }}</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('auth.logout') }}"><i class="bi bi-box-arrow-right"></i> Logout</a></li>
-      </ul>
+{% set ep = request.endpoint or '' %}
+{% set role = current_user.role.value %}
+{% set can_collect = role in ['ADMIN', 'DATA_ENTRY', 'COLLECTOR'] %}
+{% set nav_items = [
+  ('dashboard', 'Dashboard', 'bi-grid-1x2', url_for('main.dashboard'), ep.startswith('main.')),
+  ('collect', 'Collect', 'bi-plus-circle', url_for('collections.entry') if can_collect else url_for('collections.history'), ep.startswith('collections.')),
+  ('people', 'People', 'bi-people', url_for('contributors.list_contributors'), ep.startswith('contributors.')),
+  ('banking', 'Banking', 'bi-bank', url_for('banking.overview'), ep.startswith('banking.')),
+  ('reports', 'Reports', 'bi-file-earmark-bar-graph', url_for('reports.index'), ep.startswith('reports.') or ep.startswith('historical.')),
+] %}
+<header class="app-bar no-print">
+  <div class="app-bar-inner">
+    <a class="brand" href="{{ url_for('main.dashboard') }}">
+      {% if pwa_has_logo %}
+        <img class="brand-logo" src="{{ url_for('pwa.icon', name='icon-192.png', v=pwa_version) }}" alt="" width="32" height="32">
+      {% else %}
+        <span class="brand-mark">{{ (short_name or 'S')[:1] }}</span>
+      {% endif %}
+      <span class="brand-text"><span class="d-none d-md-inline">{{ app_name }}</span><span class="d-md-none">{{ short_name }}</span></span>
+    </a>
+
+    <nav class="top-nav d-none d-lg-flex" aria-label="Main">
+      {% for key, label, icon, href, active in nav_items %}
+        <a class="top-link {{ 'active' if active }}" href="{{ href }}" {{ 'aria-current=page' if active }}><i class="bi {{ icon }}"></i>{{ 'Collections' if key == 'collect' else ('Contributors' if key == 'people' else label) }}</a>
+      {% endfor %}
+      {% if role == 'ADMIN' %}
+        <a class="top-link {{ 'active' if ep.startswith('admin.') }}" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-gear"></i>Admin</a>
+      {% endif %}
+    </nav>
+
+    <div class="app-bar-end">
+      <button id="pwa-install-btn" class="btn btn-sm btn-light d-none" type="button"><i class="bi bi-download"></i> Install</button>
+      <div class="dropdown">
+        <button class="user-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
+          <span class="user-avatar">{{ (current_user.display_name or '?')[:1] | upper }}</span>
+          <span class="d-none d-md-inline user-name">{{ current_user.display_name }}</span>
+          <i class="bi bi-chevron-down d-none d-md-inline small"></i>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+          <li><h6 class="dropdown-header">{{ current_user.display_name }} &middot; {{ role.replace('_', ' ').title() }}</h6></li>
+          {% if role == 'ADMIN' %}
+          <li class="d-lg-none"><a class="dropdown-item" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-gear"></i> Admin</a></li>
+          {% endif %}
+          <li><a class="dropdown-item" href="{{ url_for('auth.change_password') }}"><i class="bi bi-key"></i> Password</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('auth.logout') }}"><i class="bi bi-box-arrow-right"></i> Log out</a></li>
+        </ul>
+      </div>
     </div>
   </div>
-</nav>
+</header>
 {% endif %}
 
-<main class="container-fluid py-3 pb-5">
+<main class="app-main">
+  <div class="no-print">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
       {% for category, message in messages %}
         <div class="alert alert-{{ 'danger' if category == 'danger' else category }} alert-dismissible fade show" role="alert">
           {{ message }}
-          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
       {% endfor %}
     {% endif %}
   {% endwith %}
+  </div>
 
   {% block content %}{% endblock %}
 </main>
 
+{% if current_user.is_authenticated %}
+<nav class="tab-bar d-lg-none no-print" aria-label="Main">
+  {% for key, label, icon, href, active in nav_items %}
+    <a class="tab-link {{ 'active' if active }}" href="{{ href }}" {{ 'aria-current=page' if active }}><i class="bi {{ icon }}"></i><span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+
 {# Shown only on iPhone/iPad Safari, once, until dismissed. #}
-<div id="pwa-ios-hint" class="alert alert-light border shadow-sm d-none position-fixed bottom-0 start-0 end-0 m-2 mb-3 small" role="status">
+<div id="pwa-ios-hint" class="alert alert-light border shadow-sm d-none position-fixed start-0 end-0 m-2 small no-print" role="status">
   <div class="d-flex justify-content-between align-items-start gap-2">
     <span>To install on iPhone or iPad: tap <i class="bi bi-box-arrow-up"></i> Share, then <strong>Add to Home Screen</strong>.</span>
     <button type="button" class="btn-close" data-pwa-dismiss aria-label="Dismiss"></button>

@@ -1,0 +1,44 @@
+{# Period filters shared by the single statement and the AGM batch. Params: action_url, year, start, end, filter_args, extra (hidden fields dict) #}
+<form method="get" action="{{ action_url }}" class="filter-bar no-print mb-3" aria-label="Reporting period">
+  {% for k, v in (extra or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <div class="field narrow">
+    <label class="form-label" for="f-year">Year</label>
+    <select id="f-year" name="year" class="form-select">
+      {% set this_year = start.year %}
+      {% for y in range(this_year - 6, this_year + 3) %}<option value="{{ y }}" {{ 'selected' if filter_args.get('year') == y }}>{{ y }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field narrow">
+    <label class="form-label" for="f-from">From</label>
+    <input id="f-from" type="date" name="date_from" class="form-control" value="{{ filter_args.get('date_from', '') }}">
+  </div>
+  <div class="field narrow">
+    <label class="form-label" for="f-to">To</label>
+    <input id="f-to" type="date" name="date_to" class="form-control" value="{{ filter_args.get('date_to', '') }}">
+  </div>
+  <div class="field narrow">
+    <label class="form-label" for="f-exact">Exact date</label>
+    <input id="f-exact" type="date" name="exact_date" class="form-control" value="{{ filter_args.get('exact_date', '') }}">
+  </div>
+  {% if show_zero_option %}
+  <div class="field d-flex align-items-center" style="min-height:42px;">
+    <div class="form-check mb-0">
+      <input class="form-check-input" type="checkbox" name="include_zero" value="1" id="f-zero" {{ 'checked' if include_zero }}>
+      <label class="form-check-label" for="f-zero">Include zero activity</label>
+    </div>
+  </div>
+  {% endif %}
+  <div class="field narrow"><button class="btn btn-success w-100" type="submit">Apply</button></div>
+</form>
+<script>
+  (function () {
+    var f = document.currentScript.previousElementSibling;
+    if (!f) return;
+    var y = f.querySelector('[name=year]'), a = f.querySelector('[name=date_from]'),
+        b = f.querySelector('[name=date_to]'), e = f.querySelector('[name=exact_date]');
+    // Year / From-To / Exact Date are alternatives: touching one clears the others so the result is never ambiguous.
+    y.addEventListener('change', function () { a.value = b.value = e.value = ''; });
+    [a, b].forEach(function (el) { el.addEventListener('change', function () { e.value = ''; }); });
+    e.addEventListener('change', function () { a.value = b.value = ''; });
+  })();
+</script>

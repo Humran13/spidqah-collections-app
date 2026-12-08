@@ -20,37 +20,95 @@
 {%- endmacro %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-  <div>
-    <h1 class="h4 mb-0">{{ contributor.name }}</h1>
-    {% if contributor.phone %}<div class="text-muted small">{{ contributor.phone }}</div>{% endif %}
-    {% if not contributor.active %}<span class="badge text-bg-secondary">inactive</span>{% endif %}
+{% set role = current_user.role.value %}
+<div class="profile-head">
+  <div class="profile-id">
+    <span class="person-avatar" aria-hidden="true">{{ contributor.name[:1] | upper }}</span>
+    <div class="min-w-0">
+      <h1 class="h4">{{ contributor.name }}</h1>
+      <div class="text-muted small">{% if contributor.phone %}{{ contributor.phone }}{% endif %}{% if not contributor.active %}{{ ' &middot; ' | safe if contributor.phone }}<span class="badge text-bg-secondary">inactive</span>{% endif %}</div>
+    </div>
   </div>
-  <div class="d-flex gap-2">
-    {% if current_user.role.value in ['ADMIN', 'DATA_ENTRY'] %}
-    <a href="{{ url_for('contributors.edit_contributor', contributor_id=contributor.id) }}" class="btn btn-outline-secondary">Edit</a>
+  <div class="action-row">
+    {% if role in ['ADMIN', 'DATA_ENTRY', 'COLLECTOR'] and contributor.active %}
+    <a href="{{ url_for('collections.entry', contributor_id=contributor.id) }}" class="btn btn-success"><i class="bi bi-plus-lg"></i> Add</a>
     {% endif %}
-    <a href="{{ url_for('reports.statement', year=year, contributor_id=contributor.id) }}" class="btn btn-outline-success">Annual Statement</a>
+    <a href="{{ url_for('reports.mukululo_statement', contributor_id=contributor.id, year=year) }}" class="btn btn-outline-success"><i class="bi bi-file-earmark-text"></i> View report</a>
+    <a href="{{ url_for('reports.mukululo_statement', contributor_id=contributor.id, year=year, autoprint=1) }}" class="btn btn-outline-secondary"><i class="bi bi-printer"></i> Print</a>
+    {% if role in ['ADMIN', 'DATA_ENTRY'] %}
+    <a href="{{ url_for('contributors.edit_contributor', contributor_id=contributor.id) }}" class="btn btn-outline-secondary"><i class="bi bi-pencil"></i> Edit</a>
+    {% endif %}
   </div>
 </div>
 
-<form class="mb-3" method="get">
-  <select name="year" class="form-select w-auto d-inline-block" onchange="this.form.submit()">
-    {% for y in range(2024, 2031) %}
-      <option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>
-    {% endfor %}
-  </select>
-</form>
-
-<div class="row g-3 mb-3">
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Mukululo {{ year }}</div><div class="fs-5 fw-bold">{{ mukululo_total | ugx }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Friday {{ year }}</div><div class="fs-5 fw-bold">{{ friday_total | ugx }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Sunday {{ year }}</div><div class="fs-5 fw-bold">{{ sunday_total | ugx }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Overall {{ year }}</div><div class="fs-5 fw-bold">{{ overall_total | ugx }}</div></div></div></div>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <form method="get" class="d-flex gap-2 align-items-center">
+    {% if type_filter %}<input type="hidden" name="type" value="{{ type_filter }}">{% endif %}
+    <select name="year" class="form-select form-select-sm w-auto" onchange="this.form.submit()" aria-label="Year">
+      {% for y in range(2024, 2031) %}
+        <option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>
+      {% endfor %}
+    </select>
+  </form>
 </div>
-<p class="text-muted small">Contributor-detail totals include both live entries and reconstructed historical back-entries; they are informational and separate from locked official accounting totals. Voided entries are shown for reference and are not included in these totals.</p>
 
-<h2 class="h6 text-muted">Transaction History</h2>
+<div class="profile-summary">
+  <div class="card stat-card">
+    <div class="card-body">
+      <div class="stat-label">Mukululo {{ year }}</div>
+      <div class="stat-value">{{ statement_total | ugx }}</div>
+      <div class="stat-sub">{{ statement_count }} contribution{{ '' if statement_count == 1 else 's' }}</div>
+    </div>
+  </div>
+  <div class="card stat-card">
+    <div class="card-body">
+      {% if target %}
+        <div class="d-flex justify-content-between align-items-start">
+          <div class="stat-label">Annual target {{ year }}</div>
+          {% if role in ['ADMIN', 'DATA_ENTRY'] %}<button class="btn btn-sm btn-link p-0 text-decoration-none" type="button" data-bs-toggle="modal" data-bs-target="#targetModal">Edit</button>{% endif %}
+        </div>
+        <div class="fs-5 fw-bold num">{{ target.amount | ugx }}</div>
+        <div class="progress-slim my-2"><span style="width: {{ [target.percent, 100] | min }}%"></span></div>
+        <div class="small text-muted d-flex justify-content-between"><span>{{ target.percent }}% reached</span><span class="num">{{ target.remaining | ugx }} left</span></div>
+      {% else %}
+        <div class="stat-label">Annual target {{ year }}</div>
+        <div class="text-muted small mt-1">None declared.</div>
+        {% if role in ['ADMIN', 'DATA_ENTRY'] %}
+        <button class="btn btn-sm btn-outline-secondary mt-2" type="button" data-bs-toggle="modal" data-bs-target="#targetModal"><i class="bi bi-flag"></i> Set target</button>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if book_lines %}
+<div class="card mb-3">
+  <div class="card-header">Historical book contributions <span class="text-muted fw-normal small">&middot; {{ book_lines | length }}</span></div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Reported</th><th class="d-none d-md-table-cell">Reference</th></tr></thead>
+      <tbody>
+        {% for l in book_lines %}
+        <tr><td class="text-nowrap">{{ l.date.strftime('%d %b %Y') }}</td><td class="text-end">{{ l.amount | ugx }}</td>
+            <td class="text-nowrap">{{ l.entered_on.strftime('%d %b %Y') if l.entered_on else '—' }}</td><td class="text-muted small d-none d-md-table-cell">{{ l.reference }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h2 class="section-title m-0">History</h2>
+  <div class="segmented">
+    <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year) }}" class="{{ 'active' if not type_filter }}">All</a>
+    {% for ct in ['MUKULULO', 'FRIDAY', 'SUNDAY'] %}
+    <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year, type=ct) }}" class="{{ 'active' if type_filter == ct }}">{{ ct.title() }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+
 
 <div class="d-lg-none">
   {% for t in transactions %}
@@ -117,6 +175,36 @@
     </table>
   </div>
 </div>
+
+{% if role in ['ADMIN', 'DATA_ENTRY'] %}
+<div class="modal fade" id="targetModal" tabindex="-1" aria-labelledby="targetTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ url_for('contributors.set_target', contributor_id=contributor.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="year" value="{{ year }}">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="targetTitle">Annual target {{ year }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="targetAmount">Mukululo target (UGX)</label>
+        <input class="form-control form-control-lg" id="targetAmount" name="amount" inputmode="numeric" required
+               value="{{ target.amount if target }}" placeholder="e.g. 500000">
+        <label class="form-label mt-3" for="targetNote">Note (optional)</label>
+        <input class="form-control" id="targetNote" name="note" maxlength="300" value="{{ target.note if target and target.note }}">
+        <p class="form-text mb-0">Shown on the statement only. It never changes any total.</p>
+      </div>
+      <div class="modal-footer">
+        {% if target %}
+        <button type="submit" class="btn btn-outline-danger me-auto" formaction="{{ url_for('contributors.remove_target', contributor_id=contributor.id, year=year) }}" formnovalidate>Remove</button>
+        {% endif %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-success">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 {% if can_edit %}
 {# One shared confirmation dialog. Its fields are filled from the row that was tapped, so the user sees exactly which entry they are deleting. #}

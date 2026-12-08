@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, Response, current_app
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from app.extensions import db
 from app.models import (
@@ -32,6 +32,8 @@ from app.services.daily_reconciliation import daily_reconciliation_rows, summari
 from app.utils import roles_required, to_local
 from app.models import UserRole
 from app.services.pdf import generate_statement_pdf, generate_batch_statements_pdf
+from app.services.mukululo_statement import build_statement_for, build_statements, statement_period
+from app.services.mukululo_pdf import render_statements_pdf
 from app.blueprints.reports.csv_utils import csv_response
 
 reports_bp = Blueprint("reports", __name__, url_prefix="/reports")
@@ -366,3 +368,116 @@ def statement_batch_pdf():
     pdf_bytes = generate_batch_statements_pdf(current_app.config["ORG_NAME"], contributors, year)
     filename = f"statements_batch_{year}.pdf"
     return Response(pdf_bytes, mimetype="application/pdf", headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+# ---------------------------------------------------------------------------
+# Mukululo contributor statements (AGM). Read-only: nothing here writes.
+# ---------------------------------------------------------------------------
+
+def _safe_filename(text):
+    import re
+    return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or "statement"
+
+
+def _statement_context():
+    start, end, filter_args = statement_period(request.args)
+    return start, end, filter_args
+
+
+def _pdf_response(pdf_bytes, filename):
+    return Response(pdf_bytes, mimetype="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+def _pdf_branding():
+    from app.services import pwa as pwa_service
+    return pwa_service.get_pwa_settings()["app_name"], pwa_service.get_logo_bytes()
+
+
+def _generated_label():
+    return to_local(datetime.utcnow()).strftime("%d %b %Y, %H:%M")
+
+
+@reports_bp.route("/mukululo-statement")
+@login_required
+def mukululo_statement_picker():
+    contributor_id = request.args.get("contributor_id", type=int)
+    start, end, filter_args = _statement_context()
+    if contributor_id:
+        return redirect(url_for("reports.mukululo_statement", contributor_id=contributor_id, **filter_args))
+    contributors = Contributor.query.filter(Contributor.merged_into_id.is_(None),
+                                            Contributor.active.is_(True)).order_by(Contributor.name).all()
+    return render_template("reports/mukululo_picker.html", contributors=contributors, start=start, end=end,
+                           filter_args=filter_args, year=filter_args.get("year", start.year))
+
+
+@reports_bp.route("/mukululo-statement/<int:contributor_id>")
+@login_required
+def mukululo_statement(contributor_id):
+    contributor = db.session.get(Contributor, contributor_id)
+    if contributor is None or contributor.merged_into_id is not None:
+        flash("Contributor not found.", "danger")
+        return redirect(url_for("contributors.list_contributors"))
+    start, end, filter_args = _statement_context()
+    stmt = build_statement_for(contributor, start, end)
+    app_name, _ = _pdf_branding()
+    return render_template(
+        "reports/mukululo_statement.html", stmt=stmt, contributor=contributor, start=start, end=end,
+        filter_args=filter_args, year=filter_args.get("year"), generated=_generated_label(),
+        statement_title=app_name,
+        pdf_url=url_for("reports.mukululo_statement_pdf", contributor_id=contributor.id, **filter_args),
+        can_set_target=current_user.role in (UserRole.ADMIN, UserRole.DATA_ENTRY),
+    )
+
+
+@reports_bp.route("/mukululo-statement/<int:contributor_id>/pdf")
+@login_required
+def mukululo_statement_pdf(contributor_id):
+    contributor = db.session.get(Contributor, contributor_id)
+    if contributor is None or contributor.merged_into_id is not None:
+        flash("Contributor not found.", "danger")
+        return redirect(url_for("contributors.list_contributors"))
+    start, end, _filter_args = _statement_context()
+    stmt = build_statement_for(contributor, start, end)
+    app_name, logo = _pdf_branding()
+    pdf_bytes = render_statements_pdf([stmt], app_name, logo, to_local(datetime.utcnow()))
+    return _pdf_response(pdf_bytes, f"mukululo_statement_{_safe_filename(contributor.name)}_{start:%Y%m%d}-{end:%Y%m%d}.pdf")
+
+
+def _agm_statements():
+    start, end, filter_args = _statement_context()
+    include_zero = request.args.get("include_zero") == "1"
+    statements = build_statements(start, end, include_zero=include_zero)
+    return start, end, filter_args, include_zero, statements
+
+
+@reports_bp.route("/agm-statements")
+@login_required
+def agm_statements():
+    start, end, filter_args, include_zero, statements = _agm_statements()
+    app_name, _ = _pdf_branding()
+    qa = dict(filter_args)
+    if include_zero:
+        qa["include_zero"] = "1"
+    show = request.args.get("show") == "1"
+    return render_template(
+        "reports/agm_statements.html", statements=statements, start=start, end=end, filter_args=filter_args,
+        year=filter_args.get("year"), include_zero=include_zero, show=show, generated=_generated_label(),
+        statement_title=app_name,
+        grand_total=sum(s.total for s in statements),
+        pdf_url=url_for("reports.agm_statements_pdf", **qa),
+        preview_url=url_for("reports.agm_statements", show=1, **qa),
+        list_url=url_for("reports.agm_statements", **qa),
+    )
+
+
+@reports_bp.route("/agm-statements/pdf")
+@login_required
+def agm_statements_pdf():
+    start, end, filter_args, include_zero, statements = _agm_statements()
+    if not statements:
+        flash("No contributors have Mukululo activity in that period.", "warning")
+        return redirect(url_for("reports.agm_statements", **filter_args))
+    app_name, logo = _pdf_branding()
+    pdf_bytes = render_statements_pdf(statements, app_name, logo, to_local(datetime.utcnow()))
+    return _pdf_response(pdf_bytes, f"agm_mukululo_statements_{start:%Y%m%d}-{end:%Y%m%d}.pdf")

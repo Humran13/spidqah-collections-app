@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Historical Records{% endblock %}
+{% set is_admin = current_user.role.value == 'ADMIN' %}
+{% block content %}
+{% call page_head('Book Import', 'Historical contributor detail. Never changes accounting totals.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.reconciliation') }}"><i class="bi bi-clipboard-data"></i> Reconciliation</a>
+  {% if is_admin %}<a class="btn btn-outline-secondary" href="{{ url_for('historical.aliases') }}"><i class="bi bi-link-45deg"></i> Remembered matches ({{ alias_count }})</a>{% endif %}
+{% endcall %}
+
+<div class="alert alert-light border small d-flex gap-2 align-items-start">
+  <i class="bi bi-shield-check text-success"></i>
+  <div>Book entries only explain <strong>who</strong> gave part of money already inside the locked official totals. Entries dated on/after the go-live date ({{ go_live.strftime('%d %b %Y') }}) are flagged for review.</div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="post" action="{{ url_for('historical.new_batch') }}" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-12 col-md-5"><label class="form-label" for="bn">New batch</label><input id="bn" class="form-control" name="name" maxlength="150" required placeholder="e.g. Book 1, pages 1-20"></div>
+      <div class="col-12 col-md-5"><label class="form-label" for="bd">Description (optional)</label><input id="bd" class="form-control" name="description" maxlength="500"></div>
+      <div class="col-12 col-md-2"><button class="btn btn-success w-100" type="submit"><i class="bi bi-plus-lg"></i> Create</button></div>
+    </form>
+  </div>
+</div>
+
+{% for b in batches %}
+{% set c = counts[b.id] %}
+<a class="tile mb-2 text-decoration-none" href="{{ url_for('historical.batch_detail', batch_id=b.id) }}" style="align-items:flex-start;">
+  <span class="tile-icon"><i class="bi {{ 'bi-lock' if b.is_finalized else 'bi-journal-text' }}"></i></span>
+  <span class="min-w-0 flex-grow-1">
+    <span class="tile-title d-block">{{ b.name }}
+      <span class="badge {{ 'badge-soft-ok' if b.is_finalized else 'badge-soft-warn' }} ms-1">{{ 'Finalized' if b.is_finalized else 'Draft' }}</span></span>
+    <span class="tile-sub d-block">{{ c.entries }} entries &middot; {{ c.matched }} matched &middot; {{ c.unmatched }} unmatched &middot; {{ b.created_at | localtime('%d %b %Y') }}</span>
+  </span>
+  <i class="bi bi-chevron-right"></i>
+</a>
+{% else %}
+<div class="card"><div class="p-4 text-center text-muted">No batches yet. Create one above.</div></div>
+{% endfor %}
+{% endblock %}

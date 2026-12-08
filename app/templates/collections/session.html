@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field %}
+{% from "_macros.html" import field, collect_tabs with context %}
 {% block title %}Daily Close{% endblock %}
 {% block content %}
+{{ collect_tabs('close') }}
 {# ONE reconciliation date for the whole screen: changing it reloads both the figures and the physical count for that day. #}
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
-  <h1 class="h4 mb-0">Daily Close / Reconciliation</h1>
+  <h1 class="h4 mb-0">Daily Close</h1>
   <form method="get" class="d-flex align-items-end gap-2">
     <div>
       <label class="form-label small fw-semibold mb-1" for="reconciliation-date">Reconciliation date</label>
@@ -13,7 +14,7 @@
     <noscript><button type="submit" class="btn btn-outline-secondary btn-lg">Show</button></noscript>
   </form>
 </div>
-<p class="text-muted small mb-3">Collections and physical cash counted are both for <strong>{{ selected_date.strftime('%d %b %Y') }}</strong>.</p>
+
 
 <div class="row g-3">
   <div class="col-12 col-lg-5">
@@ -36,7 +37,7 @@
           <input type="hidden" name="reconciliation_date" value="{{ selected_date.isoformat() }}">
           {{ field(form.physical_cash_counted) }}
           {{ field(form.notes) }}
-          <button type="submit" class="btn btn-success btn-lg w-100">Save daily close for {{ selected_date.strftime('%d %b %Y') }}</button>
+          <button type="submit" class="btn btn-success btn-lg w-100">Save close</button>
         </form>
         {% if existing %}
         <hr>

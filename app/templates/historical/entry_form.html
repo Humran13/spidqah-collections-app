@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}{{ 'Edit entry' if entry else 'Add entry' }}{% endblock %}
+{% block content %}
+{% call page_head('Edit entry' if entry else 'Add entry', batch.name) %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}"><i class="bi bi-arrow-left"></i> Batch</a>
+{% endcall %}
+<div class="card" style="max-width: 640px;">
+  <div class="card-body">
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row g-3">
+        <div class="col-6"><label class="form-label" for="source_page">Page</label><input class="form-control" id="source_page" name="source_page" required maxlength="50" value="{{ form.get('source_page', '') }}"></div>
+        <div class="col-6"><label class="form-label" for="source_row">Row (optional)</label><input class="form-control" id="source_row" name="source_row" maxlength="50" value="{{ form.get('source_row', '') }}"></div>
+        <div class="col-6"><label class="form-label" for="collection_date">Collection date</label><input type="date" class="form-control" id="collection_date" name="collection_date" required value="{{ form.get('collection_date', '') }}"></div>
+        <div class="col-6">
+          <label class="form-label" for="collection_type">Type</label>
+          <select class="form-select" id="collection_type" name="collection_type" required>
+            {% for t in ['MUKULULO', 'FRIDAY', 'SUNDAY'] %}<option value="{{ t }}" {{ 'selected' if form.get('collection_type') == t }}>{{ t.title() }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-12"><label class="form-label" for="book_name">Book name (exactly as written)</label><input class="form-control form-control-lg" id="book_name" name="book_name" required maxlength="200" value="{{ form.get('book_name', '') }}"></div>
+        <div class="col-6"><label class="form-label" for="amount">Amount (UGX)</label><input class="form-control" id="amount" name="amount" inputmode="numeric" required value="{{ form.get('amount', '') }}"></div>
+        <div class="col-6"><label class="form-label" for="reported_date">Reported date (only if known)</label><input type="date" class="form-control" id="reported_date" name="reported_date" value="{{ form.get('reported_date', '') }}"></div>
+        <div class="col-12"><label class="form-label" for="note">Note (optional)</label><input class="form-control" id="note" name="note" maxlength="500" value="{{ form.get('note', '') }}"></div>
+      </div>
+      {% if entry and entry.contributor_id %}<p class="form-text mt-2">Changing the book name clears the current match.</p>{% endif %}
+      <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-success" type="submit">Save</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

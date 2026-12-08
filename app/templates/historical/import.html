@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Import &middot; {{ batch.name }}{% endblock %}
+{% block content %}
+{% call page_head('Import rows', batch.name) %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}"><i class="bi bi-arrow-left"></i> Batch</a>
+{% endcall %}
+
+{% if not planned %}
+<div class="card">
+  <div class="card-body">
+    <form method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="form-label" for="file">CSV or JSON file</label>
+      <input class="form-control form-control-lg" id="file" type="file" name="file" accept=".csv,.json,text/csv,application/json" required>
+      <p class="form-text">Columns: <code>source_page</code>, <code>collection_date</code> (YYYY-MM-DD), <code>collection_type</code> (MUKULULO/FRIDAY/SUNDAY), <code>book_name</code>, <code>amount</code> (whole UGX); optional <code>source_row</code>, <code>reported_date</code>, <code>note</code>.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-success" type="submit"><i class="bi bi-eye"></i> Preview</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('historical.template_csv') }}"><i class="bi bi-download"></i> Template</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">New</div><div class="stat-value">{{ summary.new }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">Already present</div><div class="stat-value">{{ summary.skipped }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">To review</div><div class="stat-value">{{ summary.possible_duplicates + summary.cutover }}</div><div class="stat-sub">{{ summary.possible_duplicates }} dup &middot; {{ summary.cutover }} cutover</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-label">Errors</div><div class="stat-value {{ 'text-danger' if summary.errors }}">{{ summary.errors }}</div></div></div></div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header">Preview &middot; {{ filename }}</div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>#</th><th>Page / row</th><th>Date</th><th>Type</th><th>Book name</th><th class="text-end">Amount</th><th>Result</th></tr></thead>
+      <tbody>
+        {% for p in planned[:300] %}
+        <tr>
+          <td>{{ p.line }}</td>
+          {% if p.clean %}
+          <td>{{ p.clean.source_page }}{% if p.clean.source_row %} / {{ p.clean.source_row }}{% endif %}</td>
+          <td>{{ p.clean.collection_date.strftime('%d %b %Y') }}</td>
+          <td>{{ p.clean.collection_type.value.title() }}</td>
+          <td>{{ p.clean.book_name }}</td>
+          <td class="text-end">{{ p.clean.amount | ugx }}</td>
+          {% else %}<td colspan="5" class="text-muted">—</td>{% endif %}
+          <td>
+            {% if p.status == 'ERROR' %}<span class="badge badge-soft-bad">Error</span> <span class="small text-danger">{{ p.errors | join('; ') }}</span>
+            {% elif p.status == 'SKIP_EXACT' %}<span class="badge badge-soft-muted">Skipped</span> <span class="small text-muted">{{ p.note }}</span>
+            {% else %}<span class="badge badge-soft-ok">New</span>
+              {% if p.possible_duplicate %}<span class="badge badge-soft-warn">Possible duplicate</span>{% endif %}
+              {% if p.cutover %}<span class="badge badge-soft-warn">On/after go-live</span>{% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if planned | length > 300 %}<div class="card-body small text-muted">Showing the first 300 of {{ planned | length }} rows. All rows are processed on import.</div>{% endif %}
+</div>
+
+<form method="post" action="{{ url_for('historical.import_confirm', batch_id=batch.id) }}" class="d-flex flex-wrap gap-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <button class="btn btn-success" type="submit" {{ 'disabled' if not summary.new }}>Import {{ summary.new }} row{{ '' if summary.new == 1 else 's' }}</button>
+  <a class="btn btn-outline-secondary" href="{{ url_for('historical.import_rows', batch_id=batch.id) }}">Cancel</a>
+</form>
+<p class="small text-muted mt-2">Rows with errors are never imported. Nothing here creates a transaction or changes any total.</p>
+{% endif %}
+{% endblock %}

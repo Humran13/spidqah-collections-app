@@ -1,24 +1,48 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_head, tile %}
 {% block title %}Reports{% endblock %}
+{% set role = current_user.role.value %}
 {% block content %}
-<h1 class="h4 mb-3">Reports</h1>
-<div class="list-group">
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.contributor_report') }}">Contributor Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.collection_report', fund_key='mukululo') }}">Mukululo Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.collection_report', fund_key='friday') }}">Friday Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.collection_report', fund_key='sunday') }}">Sunday Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.collection_report', fund_key='friday_sunday') }}">Friday &amp; Sunday Combined Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.combined_report') }}">Mukululo, Friday &amp; Sunday Combined Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.chikumi100_report') }}">Chikumi 100 Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.monthly_collection_report') }}">Monthly Collection Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.banking_report') }}">Banking Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.awaiting_banking_report') }}">Awaiting Banking Report</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.bank_reconciliation_report') }}">Bank Reconciliation Report</a>
-  {% if current_user.role.value in ['ADMIN', 'DATA_ENTRY'] %}
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.daily_reconciliation') }}">Daily Reconciliation <span class="text-muted small">(physical cash closings)</span></a>
-  {% endif %}
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.annual_summary') }}">Annual Summary</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.ranking') }}">Annual Contributor Ranking</a>
-  <a class="list-group-item list-group-item-action" href="{{ url_for('reports.statement') }}">Individual Annual Statement</a>
+{% call page_head('Reports') %}{% endcall %}
+
+<h2 class="section-title mt-0">Contributors &amp; AGM</h2>
+<div class="tile-grid">
+  {{ tile(url_for('reports.mukululo_statement_picker'), 'bi-person-lines-fill', 'Mukululo Statements', 'Per contributor') }}
+  {{ tile(url_for('reports.agm_statements'), 'bi-files', 'AGM Statements', 'Batch print & PDF') }}
+  {{ tile(url_for('reports.ranking'), 'bi-trophy', 'Contributor Ranking', 'Annual') }}
+  {{ tile(url_for('reports.statement'), 'bi-receipt', 'Annual Statement', 'All collection types') }}
+  {{ tile(url_for('reports.contributor_report'), 'bi-people', 'Contributor Report', 'By date range') }}
+  {{ tile(url_for('reports.chikumi100_report'), 'bi-person-badge', 'Chikumi 100', 'Information only') }}
 </div>
+
+<h2 class="section-title">Collections</h2>
+<div class="tile-grid">
+  {{ tile(url_for('reports.collection_report', fund_key='mukululo'), 'bi-cash-stack', 'Mukululo', 'Daily totals') }}
+  {{ tile(url_for('reports.collection_report', fund_key='friday'), 'bi-calendar-week', 'Friday', 'Daily totals') }}
+  {{ tile(url_for('reports.collection_report', fund_key='sunday'), 'bi-calendar-day', 'Sunday', 'Daily totals') }}
+  {{ tile(url_for('reports.collection_report', fund_key='friday_sunday'), 'bi-calendar2-range', 'Friday & Sunday', 'Combined') }}
+  {{ tile(url_for('reports.combined_report'), 'bi-layers', 'All Collections', 'Daily, side by side') }}
+  {{ tile(url_for('reports.monthly_collection_report'), 'bi-calendar3', 'Monthly', 'Official totals') }}
+  {{ tile(url_for('reports.annual_summary'), 'bi-graph-up', 'Annual Summary', 'By month') }}
+</div>
+
+<h2 class="section-title">Banking &amp; reconciliation</h2>
+<div class="tile-grid">
+  {{ tile(url_for('reports.banking_report'), 'bi-bank', 'Deposits', 'By date range') }}
+  {{ tile(url_for('reports.awaiting_banking_report'), 'bi-hourglass-split', 'Awaiting Banking', 'Current position') }}
+  {{ tile(url_for('reports.bank_reconciliation_report'), 'bi-check2-circle', 'Bank Reconciliation', 'Bank balance checks') }}
+  {% if role in ['ADMIN', 'DATA_ENTRY'] %}
+  {{ tile(url_for('reports.daily_reconciliation'), 'bi-cash-coin', 'Daily Reconciliation', 'Daily physical cash closings') }}
+  {% endif %}
+</div>
+
+{% if role in ['ADMIN', 'DATA_ENTRY', 'VIEWER'] %}
+<h2 class="section-title">Historical records</h2>
+<div class="tile-grid">
+  {{ tile(url_for('historical.reconciliation'), 'bi-clipboard-data', 'Historical Reconciliation', 'Official vs attributed') }}
+  {% if role in ['ADMIN', 'DATA_ENTRY'] %}
+  {{ tile(url_for('historical.index'), 'bi-journal-text', 'Book Import', 'Transcribed collection book') }}
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}AGM Statements{% endblock %}
+{% block content %}
+<div class="no-print">
+{% call page_head('AGM Statements', 'Mukululo statements, one page per contributor') %}
+  {% if statements %}
+    {% if show %}
+    <a class="btn btn-outline-secondary" href="{{ list_url }}"><i class="bi bi-list-ul"></i> List</a>
+    <button class="btn btn-outline-success" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Print all</button>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{{ preview_url }}"><i class="bi bi-eye"></i> Preview</a>
+    <a class="btn btn-outline-success" href="{{ preview_url }}&autoprint=1"><i class="bi bi-printer"></i> Print all</a>
+    {% endif %}
+    <a class="btn btn-success" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf"></i> Export PDF</a>
+  {% endif %}
+{% endcall %}
+{% with action_url=url_for('reports.agm_statements'), extra=({'show': '1'} if show else {}), show_zero_option=True %}
+  {% include "reports/_statement_filters.html" %}
+{% endwith %}
+</div>
+
+{% if not show %}
+<div class="card">
+  <div class="card-header d-flex justify-content-between flex-wrap gap-1">
+    <span>{{ statements | length }} contributor{{ '' if statements | length == 1 else 's' }}</span>
+    <span class="text-muted fw-normal num">Total {{ grand_total | ugx }}</span>
+  </div>
+  {% if statements %}
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead><tr><th>Contributor</th><th class="text-end">Contributions</th><th class="text-end">Total Mukululo</th></tr></thead>
+      <tbody>
+        {% for s in statements %}
+        <tr>
+          <td><a class="text-decoration-none fw-semibold" href="{{ url_for('reports.mukululo_statement', contributor_id=s.contributor.id, **filter_args) }}">{{ s.contributor.name }}</a></td>
+          <td class="text-end">{{ s.count }}</td>
+          <td class="text-end fw-semibold">{{ s.total | ugx }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="p-4 text-center text-muted">No Mukululo activity in this period.</div>
+  {% endif %}
+</div>
+{% else %}
+  {% for stmt in statements %}
+    {% include "reports/_statement_sheet.html" %}
+  {% else %}
+    <div class="card"><div class="p-4 text-center text-muted">No Mukululo activity in this period.</div></div>
+  {% endfor %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if show and request.args.get('autoprint') == '1' %}<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 400); });</script>{% endif %}
+{% endblock %}

@@ -66,6 +66,16 @@ reports.
   dashboard, collections entry/history, contributors, banking, reports,
   admin).
 
+### Historical book attribution & AGM statements
+
+Individual contributor detail from the old handwritten book can be loaded as
+**non-posting** attribution detail (it never changes any accounting figure),
+matched to contributors manually by an Admin, and used for the per-contributor
+**Mukululo statement** (single or batch, print or PDF). See
+[docs/HISTORICAL_BOOK_IMPORT.md](docs/HISTORICAL_BOOK_IMPORT.md) and the module
+docstrings in `app/services/historical_book.py` and
+`app/services/mukululo_statement.py`.
+
 ### Business rule: go-live cutover (read this before changing totals)
 
 For a given month:

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Mukululo Statement &middot; {{ contributor.name }}{% endblock %}
+{% block content %}
+<div class="no-print">
+  {% call page_head('Mukululo Statement', contributor.name) %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year or start.year) }}"><i class="bi bi-arrow-left"></i> Profile</a>
+    <button class="btn btn-outline-success" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+    <a class="btn btn-success" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf"></i> Export PDF</a>
+  {% endcall %}
+  {% with action_url=url_for('reports.mukululo_statement', contributor_id=contributor.id), extra={} %}
+    {% include "reports/_statement_filters.html" %}
+  {% endwith %}
+</div>
+{% include "reports/_statement_sheet.html" %}
+{% endblock %}
+{% block scripts %}
+{% if request.args.get('autoprint') == '1' %}<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });</script>{% endif %}
+{% endblock %}
