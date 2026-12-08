@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Mukululo Use{% endblock %}
+{% block content %}
+{% call page_head('Mukululo Use', 'Fund money spent. Contributions are never reduced.') %}
+  {% if can_create %}<a class="btn btn-success" href="{{ url_for('mukululo.new') }}"><i class="bi bi-plus-lg"></i> Add Use</a>{% endif %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.monthly') }}">Monthly</a>
+{% endcall %}
+
+{% if over_allocated %}
+<div class="alert alert-warning">
+  <strong>Review needed.</strong> After a later correction to collections, these months now have less Mukululo than was already used from them:
+  {% for y, m, alloc, coll in over_allocated %}{{ ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m] }} {{ y }} (used {{ alloc | ugx }}, collected {{ coll | ugx }}){{ ', ' if not loop.last }}{% endfor %}.
+  New uses are blocked until the figures are reconciled.
+</div>
+{% endif %}
+
+{% include "mukululo/_summary.html" %}
+
+<div class="segmented mb-3 no-print" role="tablist">
+  <a href="{{ url_for('mukululo.index') }}" class="{{ 'active' if show == 'active' }}">History</a>
+  <a href="{{ url_for('mukululo.index', show='voided') }}" class="{{ 'active' if show == 'voided' }}">Voided</a>
+  <a href="{{ url_for('mukululo.index', show='all') }}" class="{{ 'active' if show == 'all' }}">All</a>
+</div>
+
+<div class="card d-none d-md-block">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead><tr><th>Date</th><th>Purpose</th><th>Recipient</th><th class="text-end">Amount</th><th>Funded from</th><th>Recorded by</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'text-muted' if not r.is_active }}">
+          <td class="text-nowrap">{{ r.use_date.strftime('%d %b %Y') }}</td>
+          <td>{{ r.purpose }}{% if r.reference %}<div class="small text-muted">{{ r.reference }}</div>{% endif %}
+            {% if not r.is_active %}<span class="badge badge-soft-bad">Voided</span>{% endif %}</td>
+          <td>{{ r.recipient or '—' }}</td>
+          <td class="text-end {{ 'text-decoration-line-through' if not r.is_active }}">{{ r.amount | ugx }}</td>
+          <td class="small">{% for a in r.allocations %}{{ ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][a.source_month] }} {{ a.source_year }}{{ ', ' if not loop.last }}{% endfor %}</td>
+          <td class="small">{{ r.created_by.display_name }}<div class="text-muted">{{ r.created_at.strftime('%d %b %Y') }}</div></td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('mukululo.detail', disbursement_id=r.id) }}">Details</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No uses recorded.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="d-md-none">
+  {% for r in rows %}
+  <div class="mobile-row-card">
+    <div class="mrc-top">
+      <div><div class="mrc-title">{{ r.purpose }}</div>
+        <div class="mrc-meta">{{ r.use_date.strftime('%d %b %Y') }}{% if r.recipient %} &middot; {{ r.recipient }}{% endif %}</div></div>
+      <div class="mrc-amount {{ 'text-decoration-line-through text-muted' if not r.is_active }}">{{ r.amount | ugx }}</div>
+    </div>
+    <div class="mrc-meta">{{ r.created_by.display_name }}{% if not r.is_active %} &middot; <span class="badge badge-soft-bad">Voided</span>{% endif %}</div>
+    <div class="mrc-actions"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('mukululo.detail', disbursement_id=r.id) }}">Details</a></div>
+  </div>
+  {% else %}
+  <div class="card"><div class="p-4 text-center text-muted">No uses recorded.</div></div>
+  {% endfor %}
+</div>
+
+{% if pooled_issued > 0 %}
+<p class="small text-muted mt-3">
+  Separate from this page: <strong class="num">{{ pooled_issued | ugx }}</strong> of historical pre-bank issued cash is already deducted from
+  <em>cash awaiting banking</em> (a cash-position figure for Mukululo and Friday &amp; Sunday together). It is not a Mukululo use here and is not counted in the figures above.
+</p>
+{% endif %}
+{% endblock %}

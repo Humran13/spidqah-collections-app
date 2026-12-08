@@ -617,6 +617,77 @@ class ContributorAnnualMukululoTarget(db.Model):
 
 
 # ---------------------------------------------------------------------------
+# Mukululo Use / Disbursement (fund ledger - separate from contributions)
+# ---------------------------------------------------------------------------
+
+class MukululoDisbursement(db.Model):
+    """Mukululo fund money USED for a purpose (land, expenses, projects...).
+
+    Reduces the AVAILABLE Mukululo fund balance only. It never touches a
+    contribution, a contributor total, a historical official total or the
+    historical book attribution. The money it spends is traced, month by
+    month, in ``allocations`` (always summing exactly to ``amount``).
+    Never hard-deleted: voiding keeps the row and releases its allocations.
+    """
+    __tablename__ = "mukululo_disbursements"
+
+    id = db.Column(db.Integer, primary_key=True)
+    use_date = db.Column(db.Date, nullable=False, index=True)
+    amount = db.Column(db.Integer, nullable=False)  # integer UGX
+    purpose = db.Column(db.String(200), nullable=False)
+    recipient = db.Column(db.String(200), nullable=True)
+    reference = db.Column(db.String(200), nullable=True)
+    note = db.Column(db.String(500), nullable=True)
+
+    status = db.Column(db.Enum(TransactionStatus, name="mukululo_disbursement_status", native_enum=False, length=10),
+                       nullable=False, default=TransactionStatus.ACTIVE)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+    voided_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    voided_at = db.Column(db.DateTime, nullable=True)
+    void_reason = db.Column(db.String(500), nullable=True)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    updated_by = db.relationship("User", foreign_keys=[updated_by_id])
+    voided_by = db.relationship("User", foreign_keys=[voided_by_id])
+    allocations = db.relationship("MukululoDisbursementAllocation", backref="disbursement",
+                                  order_by="MukululoDisbursementAllocation.source_year.desc(), "
+                                           "MukululoDisbursementAllocation.source_month.desc()")
+
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_mukululo_disbursement_amount_positive"),
+    )
+
+    @property
+    def is_active(self):
+        return self.status == TransactionStatus.ACTIVE
+
+
+class MukululoDisbursementAllocation(db.Model):
+    """How much of a disbursement was funded from one month's Mukululo
+    collections. Rows are immutable once written; a void releases them by
+    ignoring allocations of non-ACTIVE disbursements."""
+    __tablename__ = "mukululo_disbursement_allocations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    disbursement_id = db.Column(db.Integer, db.ForeignKey("mukululo_disbursements.id"), nullable=False, index=True)
+    source_year = db.Column(db.Integer, nullable=False)
+    source_month = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_mukululo_alloc_amount_positive"),
+        CheckConstraint("source_month >= 1 AND source_month <= 12", name="ck_mukululo_alloc_month_range"),
+        UniqueConstraint("disbursement_id", "source_year", "source_month", name="uq_mukululo_alloc_month"),
+        Index("ix_mukululo_alloc_period", "source_year", "source_month"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Audit Log (generic, used across the app for financially sensitive changes)
 # ---------------------------------------------------------------------------
 

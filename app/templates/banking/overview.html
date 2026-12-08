@@ -8,6 +8,9 @@
     <a href="{{ url_for('banking.deposits_list') }}" class="btn btn-outline-secondary">History</a>
     <a href="{{ url_for('banking.reconciliation_list') }}" class="btn btn-outline-secondary">Reconciliation</a>
     <a href="{{ url_for('banking.monthly_view') }}" class="btn btn-outline-secondary">Monthly</a>
+    {% if current_user.role.value != 'COLLECTOR' %}
+    <a href="{{ url_for('mukululo.index') }}" class="btn btn-outline-secondary">Mukululo Use</a>
+    {% endif %}
     {% if current_user.role.value == 'ADMIN' %}
     <a href="{{ url_for('banking.new_adjustment') }}" class="btn btn-outline-secondary">Adjust</a>
     {% endif %}

@@ -471,3 +471,7 @@ Individual historical contributor detail (from the physical books) is
 entered separately later via Data Entry -> Historical Contributor
 Entry, and never affects these locked official totals - see
 `app/services/totals.py` for the cutover math between the two.
+
+## Mukululo Use / Disbursement
+
+Fund money spent (land, expenses, projects) is recorded as a separate, audited, voidable use that reduces the *available* Mukululo balance only - never contributions. Only collected money can be used; allocation runs current month first, then earlier months. See [docs/MUKULULO_USE.md](docs/MUKULULO_USE.md).

@@ -37,6 +37,12 @@
 </div>
 
 {% if role in ['ADMIN', 'DATA_ENTRY', 'VIEWER'] %}
+<h2 class="section-title">Mukululo fund</h2>
+<div class="tile-grid">
+  {{ tile(url_for('mukululo.index'), 'bi-wallet2', 'Mukululo Use', 'Used and available') }}
+  {{ tile(url_for('mukululo.monthly'), 'bi-calendar3-range', 'Mukululo Monthly', 'Opening, used, closing') }}
+</div>
+
 <h2 class="section-title">Historical records</h2>
 <div class="tile-grid">
   {{ tile(url_for('historical.reconciliation'), 'bi-clipboard-data', 'Historical Reconciliation', 'Official vs attributed') }}

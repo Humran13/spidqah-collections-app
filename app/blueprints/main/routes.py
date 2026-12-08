@@ -1,7 +1,7 @@
 from datetime import date
 
 from flask import Blueprint, render_template, request
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from app.models import (
     CollectionType,
@@ -9,7 +9,9 @@ from app.models import (
     ContributionTransaction,
     TransactionStatus,
     BankDeposit,
+    UserRole,
 )
+from app.services.mukululo_fund import summary as mukululo_fund_summary
 from app.services.totals import month_official_total, month_official_fund_total, month_bounds
 from app.services.pooled_cash import overall_awaiting_banking, pooled_historical_issued_all_time
 
@@ -77,6 +79,7 @@ def dashboard():
         recent_deposits=recent_deposits,
         overall_awaiting_all_time=overall_awaiting_all_time,
         historical_issued_all_time=historical_issued_all_time,
+        mukululo_fund=mukululo_fund_summary() if current_user.role != UserRole.COLLECTOR else None,
         today=today,
     )
 

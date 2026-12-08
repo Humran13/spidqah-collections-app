@@ -28,7 +28,7 @@
   ('dashboard', 'Dashboard', 'bi-grid-1x2', url_for('main.dashboard'), ep.startswith('main.')),
   ('collect', 'Collect', 'bi-plus-circle', url_for('collections.entry') if can_collect else url_for('collections.history'), ep.startswith('collections.')),
   ('people', 'People', 'bi-people', url_for('contributors.list_contributors'), ep.startswith('contributors.')),
-  ('banking', 'Banking', 'bi-bank', url_for('banking.overview'), ep.startswith('banking.')),
+  ('banking', 'Banking', 'bi-bank', url_for('banking.overview'), ep.startswith('banking.') or ep.startswith('mukululo.')),
   ('reports', 'Reports', 'bi-file-earmark-bar-graph', url_for('reports.index'), ep.startswith('reports.') or ep.startswith('historical.')),
 ] %}
 <header class="app-bar no-print">

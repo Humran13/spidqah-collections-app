@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Mukululo Monthly{% endblock %}
+{% block content %}
+{% call page_head('Mukululo monthly', 'Opening, collected, used and closing available.') %}
+  <form method="get" class="d-flex gap-2" aria-label="Year">
+    <select name="year" class="form-select form-select-sm w-auto" onchange="this.form.submit()" aria-label="Year">
+      {% for y in range(year - 5, year + 3) %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </form>
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.index') }}">History</a>
+{% endcall %}
+{% include "mukululo/_summary.html" %}
+
+{% if over_allocated %}<div class="alert alert-warning">Some months have less collected than was used from them. See Mukululo Use.</div>{% endif %}
+
+<div class="card d-none d-md-block">
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>Month</th><th class="text-end">Opening</th><th class="text-end">Collected</th><th class="text-end">Used</th><th class="text-end">Closing available</th><th class="text-end">Funded this month's money</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr><td>{{ r.month_name }}</td><td class="text-end num">{{ r.opening | ugx }}</td><td class="text-end num">{{ r.collected | ugx }}</td>
+            <td class="text-end num">{{ r.used | ugx }}</td><td class="text-end num fw-bold">{{ r.closing | ugx }}</td><td class="text-end num text-muted">{{ r.funded | ugx }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th>{{ year }}</th><th></th><th class="text-end num">{{ totals.collected | ugx }}</th><th class="text-end num">{{ totals.used | ugx }}</th><th></th><th></th></tr></tfoot>
+    </table>
+  </div>
+</div>
+<p class="small text-muted d-none d-md-block mt-2">“Used” is by the date of the use. “Funded this month's money” shows how much of that month's collections was claimed by uses, including uses made in later months.</p>
+
+<div class="d-md-none">
+  {% for r in rows %}
+  <div class="mobile-row-card">
+    <div class="mrc-top"><div class="mrc-title">{{ r.month_name }}</div><div class="mrc-amount">{{ r.closing | ugx }}</div></div>
+    <div class="mrc-meta d-flex justify-content-between"><span>Opening</span><span class="num">{{ r.opening | ugx }}</span></div>
+    <div class="mrc-meta d-flex justify-content-between"><span>Collected</span><span class="num">{{ r.collected | ugx }}</span></div>
+    <div class="mrc-meta d-flex justify-content-between"><span>Used</span><span class="num">{{ r.used | ugx }}</span></div>
+    <div class="mrc-meta d-flex justify-content-between"><span>Funded this month's money</span><span class="num">{{ r.funded | ugx }}</span></div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

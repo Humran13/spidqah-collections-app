@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Mukululo Use{% endblock %}
+{% block content %}
+{% call page_head('Use of ' ~ (row.amount | ugx), row.purpose) %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.index') }}"><i class="bi bi-arrow-left"></i> History</a>
+{% endcall %}
+
+{% if not row.is_active %}
+<div class="alert alert-secondary"><strong>Voided</strong> by {{ row.voided_by.display_name if row.voided_by }} on {{ row.voided_at.strftime('%d %b %Y %H:%M') if row.voided_at }}. Reason: {{ row.void_reason }}. Its allocations are released and the money is available again.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-12 col-lg-6">
+    <div class="card"><div class="card-body">
+      <dl class="row mb-0 small-dl">
+        <dt class="col-5">Date</dt><dd class="col-7">{{ row.use_date.strftime('%d %b %Y') }}</dd>
+        <dt class="col-5">Amount</dt><dd class="col-7 num fw-bold">{{ row.amount | ugx }}</dd>
+        <dt class="col-5">Purpose</dt><dd class="col-7 text-break">{{ row.purpose }}</dd>
+        <dt class="col-5">Recipient</dt><dd class="col-7 text-break">{{ row.recipient or '—' }}</dd>
+        <dt class="col-5">Reference</dt><dd class="col-7 text-break">{{ row.reference or '—' }}</dd>
+        <dt class="col-5">Note</dt><dd class="col-7 text-break">{{ row.note or '—' }}</dd>
+        <dt class="col-5">Recorded by</dt><dd class="col-7">{{ row.created_by.display_name }}<div class="small text-muted">{{ row.created_at.strftime('%d %b %Y %H:%M') }}</div></dd>
+      </dl>
+    </div></div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="card"><div class="card-header">Allocation breakdown</div>
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Funded from</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>{% for a in row.allocations %}<tr><td>{{ ['','January','February','March','April','May','June','July','August','September','October','November','December'][a.source_month] }} {{ a.source_year }}</td><td class="text-end num">{{ a.amount | ugx }}</td></tr>{% endfor %}</tbody>
+        <tfoot><tr><th>Total</th><th class="text-end num">{{ row.amount | ugx }}</th></tr></tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% if is_admin and row.is_active %}
+<div class="row g-3 mt-1">
+  <div class="col-12 col-lg-6">
+    <div class="card"><div class="card-header">Edit details</div><div class="card-body">
+      <form method="post" action="{{ url_for('mukululo.edit', disbursement_id=row.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label" for="purpose">Purpose</label><input class="form-control" id="purpose" name="purpose" required maxlength="200" value="{{ row.purpose }}"></div>
+        <div class="mb-2"><label class="form-label" for="recipient">Recipient</label><input class="form-control" id="recipient" name="recipient" maxlength="200" value="{{ row.recipient or '' }}"></div>
+        <div class="mb-2"><label class="form-label" for="reference">Reference</label><input class="form-control" id="reference" name="reference" maxlength="200" value="{{ row.reference or '' }}"></div>
+        <div class="mb-2"><label class="form-label" for="note">Note</label><input class="form-control" id="note" name="note" maxlength="500" value="{{ row.note or '' }}"></div>
+        <button class="btn btn-outline-secondary" type="submit">Save</button>
+        <span class="form-text ms-2">Date and amount are fixed. To change them, void and add again.</span>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="card border-danger"><div class="card-header">Void</div><div class="card-body">
+      <form method="post" action="{{ url_for('mukululo.void', disbursement_id=row.id) }}" onsubmit="return confirm('Void this use and release its allocations?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="form-label" for="reason">Reason</label>
+        <input class="form-control mb-2" id="reason" name="reason" required maxlength="500">
+        <button class="btn btn-outline-danger" type="submit">Void</button>
+        <div class="form-text mt-2">The record is kept. The money becomes available again. Contributions are not affected.</div>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card mt-3">
+  <div class="card-header">Audit trail</div>
+  <ul class="list-group list-group-flush">
+    {% for t in trail %}
+    <li class="list-group-item small"><strong>{{ t.action.value }}</strong> &middot; {{ t.user.display_name if t.user else '—' }} &middot; {{ t.timestamp.strftime('%d %b %Y %H:%M') }}{% if t.reason %} &middot; <span class="text-muted">{{ t.reason }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}
