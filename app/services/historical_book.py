@@ -632,6 +632,8 @@ def delete_alias(alias, user):
 
 def entry_flags(entries):
     """{entry_id: set(flags)} - flags: CUTOVER, POSSIBLE_DUPLICATE, OVERLAPS_BACKENTRY.
+    OVERLAPS_BACKENTRY is informational only: statements never read pre-go-live
+    transactions, so it cannot double-count and does not block finalizing.
     Computed from a constant number of queries."""
     entries = list(entries)
     flags = {e.id: set() for e in entries}
@@ -788,7 +790,6 @@ def finalize_check(batch):
     blockers = []
     n_cut = sum(1 for e in entries if "CUTOVER" in flags[e.id])
     n_dup = sum(1 for e in entries if "POSSIBLE_DUPLICATE" in flags[e.id])
-    n_ovl = sum(1 for e in entries if "OVERLAPS_BACKENTRY" in flags[e.id])
     if not entries:
         blockers.append("The batch has no active entries.")
     if n_cut:
@@ -797,9 +798,6 @@ def finalize_check(batch):
     if n_dup:
         blockers.append(f"{n_dup} possible duplicate{'s' if n_dup != 1 else ''} not yet reviewed - "
                         "exclude it or mark it as a separate contribution.")
-    if n_ovl:
-        blockers.append(f"{n_ovl} entr{'y overlaps' if n_ovl == 1 else 'ies overlap'} an existing historical "
-                        "back-entry for the same contributor/date/amount - exclude the book line or review.")
     unmatched = sum(1 for e in entries if e.contributor_id is None)
 
     touched = {(e.collection_date.year, e.collection_date.month, e.collection_type) for e in entries}

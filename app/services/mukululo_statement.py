@@ -1,22 +1,24 @@
 """Individual Mukululo contributor statements (AGM reporting).
 
-A statement is built from exactly two sources and never anything else:
+A statement is built from exactly two sources, split STRUCTURALLY at the
+go-live (cutover) date, and never anything else:
 
-  A. FINALIZED, Admin-matched, non-excluded historical BOOK entries of type
-     MUKULULO dated before the go-live date (attribution detail of money
-     already in the locked official totals); and
-  B. ACTIVE Mukululo ``ContributionTransaction`` rows (voided ones never
-     count). These are the live entries on/after go-live, plus any
-     historical back-entry transactions dated earlier.
+  PRE-GO-LIVE  (date <  go-live): ONLY FINALIZED, Admin-matched,
+     non-excluded historical BOOK entries of type MUKULULO. Ordinary
+     ``ContributionTransaction`` rows dated before go-live (including
+     historical back-entries) are NEVER read, so they cannot overlap or
+     double-count with the book attribution of the locked official totals.
+  ON/AFTER GO-LIVE (date >= go-live): ACTIVE Mukululo
+     ``ContributionTransaction`` rows (voided ones never count).
 
-Friday and Sunday never appear. Unmatched, unfinalized or excluded book
-entries never appear. A book line that exactly mirrors an existing
-back-entry transaction (same contributor, date and amount) is counted once.
+Each source query carries its own side of the boundary, so no
+contributor/date/amount de-duplication is needed or used. Friday and Sunday
+never appear. Unmatched, unfinalized or excluded book entries never appear.
 
 Reading/printing a statement writes nothing. Targets are presentation only.
 All lookups are bulk queries (no per-contributor queries).
 """
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from typing import List, Optional
@@ -42,7 +44,7 @@ class StatementLine:
     date: date
     amount: int
     entered_on: Optional[date]      # None -> shown as an em dash
-    source: str                     # "Live entry" | "Historical entry" | "Historical book"
+    source: str                     # "Live entry" | "Historical book"
     reference: str = ""
     note: str = ""
 
@@ -112,16 +114,19 @@ def build_statements(start: date, end: date, contributor_ids=None, include_zero=
     go_live = get_go_live_date()
     wanted = set(contributor_ids) if contributor_ids is not None else None
 
-    # --- B. live / back-entry transactions ---------------------------------
+    # --- B. live transactions: ON/AFTER go-live only -----------------------
+    # Pre-go-live ContributionTransaction rows (incl. historical back-entries)
+    # are excluded here, structurally. The book layer explains that period.
     tq = (ContributionTransaction.query
           .filter(ContributionTransaction.status == TransactionStatus.ACTIVE,
                   ContributionTransaction.collection_type == CollectionType.MUKULULO,
+                  ContributionTransaction.date >= go_live,
                   ContributionTransaction.date >= start, ContributionTransaction.date <= end))
     if wanted is not None:
         tq = tq.filter(ContributionTransaction.contributor_id.in_(list(wanted)))
     transactions = tq.all()
 
-    # --- A. finalized, matched historical book entries ---------------------
+    # --- A. finalized, matched historical book entries: PRE-go-live only ---
     bq = (HistoricalBookEntry.query.join(HistoricalBookBatch, HistoricalBookBatch.id == HistoricalBookEntry.batch_id)
           .filter(HistoricalBookBatch.status == BookBatchStatus.FINALIZED,
                   HistoricalBookEntry.excluded.is_(False),
@@ -133,24 +138,14 @@ def build_statements(start: date, end: date, contributor_ids=None, include_zero=
         bq = bq.filter(HistoricalBookEntry.contributor_id.in_(list(wanted)))
     book_entries = bq.all()
 
-    # Pre-go-live transactions mirror-check for the book entries of the same period.
-    mirror = Counter()
-    for t in transactions:
-        if t.date < go_live:
-            mirror[(t.contributor_id, t.date, t.amount)] += 1
-
     lines = defaultdict(list)
     for t in transactions:
         entered = to_local(t.created_at)
         lines[t.contributor_id].append(StatementLine(
             date=t.date, amount=t.amount, entered_on=entered.date() if entered else None,
-            source="Historical entry" if t.date < go_live else "Live entry",
+            source="Live entry",
             reference="", note=t.note or ""))
     for e in sorted(book_entries, key=lambda x: (x.collection_date, x.id)):
-        key = (e.contributor_id, e.collection_date, e.amount)
-        if mirror[key] > 0:           # already represented by a back-entry transaction
-            mirror[key] -= 1
-            continue
         ref = f"Book p.{e.source_page}" + (f" r.{e.source_row}" if e.source_row else "")
         lines[e.contributor_id].append(StatementLine(
             date=e.collection_date, amount=e.amount, entered_on=e.reported_date,

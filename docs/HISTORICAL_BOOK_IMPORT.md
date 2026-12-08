@@ -17,8 +17,8 @@ a collected, banked, Daily Close or reconciliation figure.
    that later only pre-fills a suggestion; an Admin still confirms it
    (Confirm, or Confirm all).
 4. Resolve flags: dates on/after go-live (fix or exclude), possible
-   duplicates (Exclude one, or Keep both), overlaps with an existing
-   back-entry.
+   duplicates (Exclude one, or Keep both). A pre-go-live back-entry
+   for the same person/date/amount is only noted; it never blocks finalizing.
 5. **Finalize** (Admin). If some money remains unattributed you tick an
    acknowledgement; the official totals are not changed either way.
 6. Check **Reports -> Historical Reconciliation** (Official total, Attributed,
@@ -63,3 +63,15 @@ Never commit real names, amounts or photos. Keep the reviewed file outside the
 repository (for example in your own backup folder), then upload it through the
 browser to the live app (Book Import -> Import), review the preview and
 confirm. The repository ignores `private/` and `*.private.csv` as a safety net.
+
+
+## Statement source rule (strict cutover)
+
+Mukululo contributor/AGM statements read exactly two sources, split at the
+go-live date:
+
+- **Before go-live:** only finalized, manually matched book entries.
+  Ordinary transactions dated before go-live (including back-entries) are
+  never read by statements, so they cannot double-count. They are not
+  deleted, voided or altered, and official totals are unchanged.
+- **On/after go-live:** active Mukululo transactions.

@@ -84,14 +84,6 @@ class TestStatementContents:
         assert st.total == 8000 and st.count == 3
         assert st.first_date == date(2026, 1, 4) and st.latest_date == date(2026, 10, 3)
 
-    def test_overlap_with_backentry_transaction_is_counted_once(self, db, admin_user, people):
-        finalized_book(db, admin_user, people["alice"], [("2026-01-04", "MUKULULO", 10000)])
-        # a back-entry for the same contributor/date/amount arrives later (or was entered earlier and the
-        # finalize guard was overridden): the statement must still count that money once.
-        txn(db, admin_user, people["alice"], date(2026, 1, 4), 10000, is_historical_backentry=True)
-        st = build_statement_for(people["alice"], Y_START, Y_END)
-        assert st.total == 10000 and st.count == 1
-
     def test_book_entry_on_or_after_go_live_never_counts_even_if_force_finalized(self, db, admin_user, people):
         b = hb.create_batch("force", None, admin_user)
         e = hb.add_single_entry(b, raw(d="2026-10-05", name="X"), admin_user, today=TODAY)
@@ -180,6 +172,77 @@ class TestStatementContents:
         assert (s, e) == (date(2026, 2, 1), date(2026, 5, 9))
         s, e, _ = statement_period({"exact_date": "2026-07-07", "date_from": "2026-02-01"})
         assert s == e == date(2026, 7, 7)
+
+
+# --- Strict cutover rule ----------------------------------------------------------------------------------------------------------
+# PRE-go-live: only finalized matched book entries. ON/AFTER go-live: active Mukululo transactions.
+# (conftest go-live = 2026-09-18)
+
+class TestStrictCutoverSource:
+    def test_pre_go_live_transaction_is_excluded(self, db, admin_user, people):
+        txn(db, admin_user, people["alice"], date(2026, 1, 4), 10000, is_historical_backentry=True)
+        txn(db, admin_user, people["alice"], date(2026, 9, 17), 3000)            # ordinary, last day before go-live
+        st = build_statement_for(people["alice"], Y_START, Y_END)
+        assert st.lines == [] and st.total == 0
+        assert build_statements(Y_START, Y_END) == []                              # AGM batch agrees
+
+    def test_finalized_matched_pre_go_live_book_entry_is_included(self, db, admin_user, people):
+        finalized_book(db, admin_user, people["alice"], [("2026-09-17", "MUKULULO", 7000)])
+        assert lines(build_statement_for(people["alice"], Y_START, Y_END)) == [(date(2026, 9, 17), 7000, "Historical book")]
+
+    def test_post_go_live_active_transaction_is_included_and_go_live_day_counts(self, db, admin_user, people):
+        txn(db, admin_user, people["alice"], date(2026, 9, 18), 1500)
+        txn(db, admin_user, people["alice"], date(2026, 10, 3), 5000)
+        txn(db, admin_user, people["alice"], date(2026, 10, 4), 99, status=TransactionStatus.VOID)
+        st = build_statement_for(people["alice"], Y_START, Y_END)
+        assert lines(st) == [(date(2026, 9, 18), 1500, "Live entry"), (date(2026, 10, 3), 5000, "Live entry")]
+
+    def test_identical_back_entry_and_book_line_never_double_count_without_dedup(self, db, admin_user, people):
+        # Same contributor/date/amount in both layers: the back-entry is simply never read.
+        finalized_book(db, admin_user, people["alice"], [("2026-01-04", "MUKULULO", 10000)])
+        txn(db, admin_user, people["alice"], date(2026, 1, 4), 10000, is_historical_backentry=True)
+        txn(db, admin_user, people["alice"], date(2026, 2, 1), 4000, is_historical_backentry=True)   # no book twin
+        st = build_statement_for(people["alice"], Y_START, Y_END)
+        assert lines(st) == [(date(2026, 1, 4), 10000, "Historical book")]
+
+    def test_friday_and_sunday_stay_excluded_on_both_sides_of_cutover(self, db, admin_user, people):
+        finalized_book(db, admin_user, people["alice"], [("2026-01-04", "FRIDAY", 111), ("2026-01-05", "SUNDAY", 222)])
+        txn(db, admin_user, people["alice"], date(2026, 10, 3), 333, t=CollectionType.FRIDAY)
+        txn(db, admin_user, people["alice"], date(2026, 10, 4), 444, t=CollectionType.SUNDAY)
+        assert build_statement_for(people["alice"], Y_START, Y_END).total == 0
+
+    def test_back_entry_rows_are_not_touched_and_official_totals_unchanged(self, client, db, admin_user, people):
+        db.session.add(HistoricalOfficialMonthlyTotal(year=2026, month=1, mukululo_total=500, locked=True,
+                                                      created_by_id=admin_user.id))
+        db.session.commit()
+        t = txn(db, admin_user, people["alice"], date(2026, 1, 4), 10000, is_historical_backentry=True)
+        txn(db, admin_user, people["alice"], date(2026, 10, 3), 5000)
+        login(client, "admin1")
+        before = fingerprint(client)
+        rows_before = [(r.id, r.date, r.amount, r.status, r.is_historical_backentry)
+                       for r in ContributionTransaction.query.order_by(ContributionTransaction.id)]
+        for url in (f"/reports/mukululo-statement/{people['alice'].id}?year=2026",
+                    f"/reports/mukululo-statement/{people['alice'].id}/pdf?year=2026",
+                    "/reports/agm-statements?year=2026&show=1", "/reports/agm-statements/pdf?year=2026"):
+            assert client.get(url).status_code == 200, url
+        assert fingerprint(client) == before
+        assert [(r.id, r.date, r.amount, r.status, r.is_historical_backentry)
+                for r in ContributionTransaction.query.order_by(ContributionTransaction.id)] == rows_before
+        assert db.session.get(ContributionTransaction, t.id).status == TransactionStatus.ACTIVE
+        assert HistoricalOfficialMonthlyTotal.query.one().mukululo_total == 500
+
+    def test_individual_and_batch_pdf_and_html_use_the_same_strict_rule(self, client, db, admin_user, people):
+        finalized_book(db, admin_user, people["alice"], [("2026-01-04", "MUKULULO", 11111)])
+        txn(db, admin_user, people["alice"], date(2026, 2, 1), 22222, is_historical_backentry=True)   # must not appear
+        txn(db, admin_user, people["alice"], date(2026, 10, 3), 33333)
+        txn(db, admin_user, people["alice"], date(2026, 10, 4), 55555, t=CollectionType.FRIDAY)       # must not appear
+        login(client, "admin1")
+        one = "\n".join(pdf_pages(client.get(f"/reports/mukululo-statement/{people['alice'].id}/pdf?year=2026")))
+        batch = "\n".join(pdf_pages(client.get("/reports/agm-statements/pdf?year=2026")))
+        html = client.get(f"/reports/mukululo-statement/{people['alice'].id}?year=2026").data.decode()
+        for text in (one, batch, html):
+            assert "11,111" in text and "33,333" in text and "44,444" in text      # 11,111 + 33,333 total
+            assert "22,222" not in text and "55,555" not in text and "66,666" not in text
 
 
 # --- 29-31: optional annual target -------------------------------------------------------------------------------------------
