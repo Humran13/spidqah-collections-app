@@ -14,6 +14,7 @@ from app.models import (
 from app.services.mukululo_fund import summary as mukululo_fund_summary
 from app.services.totals import month_official_total, month_official_fund_total, month_bounds
 from app.services.pooled_cash import overall_awaiting_banking, pooled_historical_issued_all_time
+from app.services.mukululo_cash import unbanked_used_total
 
 main_bp = Blueprint("main", __name__)
 
@@ -33,13 +34,17 @@ def dashboard():
 
     start, end = month_bounds(year, month)
     mukululo_banked = _month_deposited(FundType.MUKULULO, start, end)
+    # Mukululo cash spent before it was banked (a Mukululo Use paid from
+    # unbanked cash) no longer exists to be banked.
+    mukululo_cash_used = unbanked_used_total(start=start, end=end)
     fs_banked = _month_deposited(FundType.FRIDAY_SUNDAY, start, end)
 
     cards = {
         "mukululo": {
             "collected": mukululo,
             "banked": mukululo_banked,
-            "awaiting": mukululo - mukululo_banked,
+            "awaiting": mukululo - mukululo_banked - mukululo_cash_used,
+            "cash_used": mukululo_cash_used,
         },
         "friday": {"collected": friday},
         "sunday": {"collected": sunday},
@@ -51,7 +56,7 @@ def dashboard():
         "overall": {
             "collected": overall,
             "banked": mukululo_banked + fs_banked,
-            "awaiting": overall - (mukululo_banked + fs_banked),
+            "awaiting": overall - (mukululo_banked + fs_banked) - mukululo_cash_used,
         },
     }
 

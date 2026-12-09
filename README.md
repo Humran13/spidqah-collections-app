@@ -474,4 +474,4 @@ Entry, and never affects these locked official totals - see
 
 ## Mukululo Use / Disbursement
 
-Fund money spent (land, expenses, projects) is recorded as a separate, audited, voidable use that reduces the *available* Mukululo balance only - never contributions. Only collected money can be used; allocation runs current month first, then earlier months. See [docs/MUKULULO_USE.md](docs/MUKULULO_USE.md).
+Fund money spent (land, expenses, projects) is recorded as a separate, audited, voidable use that reduces the *available* Mukululo balance only - never contributions. Only collected money can be used; allocation runs current month first, then earlier months. Each use also records its **payment source** (unbanked cash reduces cash awaiting banking; banked funds post a bank adjustment; a use already recorded as a historical pre-bank cash movement is linked, never deducted twice) - separate from which months fund it. See [docs/MUKULULO_USE.md](docs/MUKULULO_USE.md).

@@ -620,6 +620,13 @@ class ContributorAnnualMukululoTarget(db.Model):
 # Mukululo Use / Disbursement (fund ledger - separate from contributions)
 # ---------------------------------------------------------------------------
 
+class MukululoSourceType(str, enum.Enum):
+    """WHERE the physical money came from when a use was paid. Entirely
+    separate from the fund ALLOCATION (which collection months fund it)."""
+    UNBANKED_CASH = "UNBANKED_CASH"          # cash collected, not yet banked
+    BANKED_FUNDS = "BANKED_FUNDS"            # paid out of a bank account
+    PREBANK_RECORDED = "PREBANK_RECORDED"    # already deducted via a HistoricalCashMovement
+
 class MukululoDisbursement(db.Model):
     """Mukululo fund money USED for a purpose (land, expenses, projects...).
 
@@ -656,6 +663,8 @@ class MukululoDisbursement(db.Model):
     allocations = db.relationship("MukululoDisbursementAllocation", backref="disbursement",
                                   order_by="MukululoDisbursementAllocation.source_year.desc(), "
                                            "MukululoDisbursementAllocation.source_month.desc()")
+    sources = db.relationship("MukululoDisbursementSource", backref="disbursement",
+                              order_by="MukululoDisbursementSource.id")
 
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_mukululo_disbursement_amount_positive"),
@@ -664,6 +673,23 @@ class MukululoDisbursement(db.Model):
     @property
     def is_active(self):
         return self.status == TransactionStatus.ACTIVE
+
+    def source_amount(self, source_type):
+        return sum(x.amount for x in self.sources if x.source_type == source_type)
+
+    @property
+    def source_recorded(self):
+        """False only for a legacy use saved before payment sources existed."""
+        return bool(self.sources)
+
+    @property
+    def source_label(self):
+        if not self.sources:
+            return "Not recorded"
+        names = {MukululoSourceType.UNBANKED_CASH: "Unbanked cash",
+                 MukululoSourceType.BANKED_FUNDS: "Banked funds",
+                 MukululoSourceType.PREBANK_RECORDED: "Historical pre-bank cash"}
+        return " + ".join(names[x.source_type] for x in self.sources)
 
 
 class MukululoDisbursementAllocation(db.Model):
@@ -684,6 +710,50 @@ class MukululoDisbursementAllocation(db.Model):
         CheckConstraint("source_month >= 1 AND source_month <= 12", name="ck_mukululo_alloc_month_range"),
         UniqueConstraint("disbursement_id", "source_year", "source_month", name="uq_mukululo_alloc_month"),
         Index("ix_mukululo_alloc_period", "source_year", "source_month"),
+    )
+
+
+class MukululoDisbursementSource(db.Model):
+    """Where the physical money for a use came from (payment source).
+
+    One use has one row per source type (at most one of each), and the rows
+    always sum exactly to the use amount. Immutable once written; a void
+    releases them (only ACTIVE uses are ever counted).
+
+      UNBANKED_CASH     reduces cash awaiting banking by ``amount``.
+      BANKED_FUNDS      reduces the chosen bank account through a normal
+                        BankAdjustment (DECREASE); a void adds the opposite
+                        INCREASE adjustment. Both are linked here.
+      PREBANK_RECORDED  the same payment already sits in a
+                        HistoricalCashMovement, so cash awaiting banking is
+                        NOT reduced a second time. The movement is linked
+                        and never altered.
+    """
+    __tablename__ = "mukululo_disbursement_sources"
+
+    id = db.Column(db.Integer, primary_key=True)
+    disbursement_id = db.Column(db.Integer, db.ForeignKey("mukululo_disbursements.id"), nullable=False, index=True)
+    source_type = db.Column(db.Enum(MukululoSourceType, name="mukululo_source_type", native_enum=False, length=20),
+                            nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    bank_account_id = db.Column(db.Integer, db.ForeignKey("bank_accounts.id"), nullable=True)
+    bank_adjustment_id = db.Column(db.Integer, db.ForeignKey("bank_adjustments.id"), nullable=True)
+    reversal_adjustment_id = db.Column(db.Integer, db.ForeignKey("bank_adjustments.id"), nullable=True)
+    cash_movement_id = db.Column(db.Integer, db.ForeignKey("historical_cash_movements.id"), nullable=True, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    bank_account = db.relationship("BankAccount", foreign_keys=[bank_account_id])
+    bank_adjustment = db.relationship("BankAdjustment", foreign_keys=[bank_adjustment_id])
+    reversal_adjustment = db.relationship("BankAdjustment", foreign_keys=[reversal_adjustment_id])
+    cash_movement = db.relationship("HistoricalCashMovement", foreign_keys=[cash_movement_id])
+
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_mukululo_source_amount_positive"),
+        CheckConstraint("source_type <> 'BANKED_FUNDS' OR (bank_account_id IS NOT NULL AND bank_adjustment_id IS NOT NULL)",
+                        name="ck_mukululo_source_banked_links"),
+        CheckConstraint("source_type <> 'PREBANK_RECORDED' OR cash_movement_id IS NOT NULL",
+                        name="ck_mukululo_source_prebank_link"),
+        UniqueConstraint("disbursement_id", "source_type", name="uq_mukululo_source_type"),
     )
 
 

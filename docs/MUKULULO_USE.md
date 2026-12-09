@@ -26,10 +26,11 @@ not anyone's contribution history.
 - Void (Admin, reason required) keeps the record, records who/when/why and
   releases the allocations so the money is available again. Nothing is
   hard-deleted. Only purpose/recipient/reference/note can be edited (Admin);
-  date and amount are fixed - void and re-enter instead.
+  date, amount and payment source are fixed - void and re-enter instead.
 - A use is **not** a contribution. Contributor and AGM statements, historical
-  official totals, the historical book layer, banking, Daily Close and the
-  Daily/Bank reconciliations are unchanged by it.
+  official totals, the historical book layer, Daily Close and Daily
+  Reconciliation are unchanged by it. Cash and bank figures change only through
+  the *payment source* below (and only as described there).
 
 ## Roles
 Admin: add, view, edit details, void. Data Entry: add, view. Viewer: read-only.
@@ -42,27 +43,94 @@ collections was claimed, including by uses made in later months). A December
 use of November money stays a December use; November's collection month is
 not rewritten.
 
-## The older "pre-bank issued cash" deduction - read this before deploying
+## Fund allocation vs payment source (two different things)
+**Fund allocation** = which Mukululo *collection months* economically fund the
+use (Dec 300,000 / Nov 500,000 / Oct 200,000...). **Payment source** = where the
+*physical money* came from when it was paid. They are stored separately and
+never confused: the same allocation can be paid from any source.
+
+Every new use must say **Paid from** (nothing is guessed):
+
+| Paid from | Fund (available) | Cash awaiting banking | Bank account |
+|---|---|---|---|
+| **Unbanked cash** | down | **down by the same amount** (that cash can never be deposited again) | unchanged |
+| **Banked funds** (choose account) | down | unchanged | a normal **Bank Adjustment (DECREASE)** is posted, so the account's estimated balance and the Bank Reconciliation stay correct |
+| **Already recorded as historical pre-bank cash** (choose movement) | down | **unchanged** (already deducted once) | unchanged |
+| **Part unbanked, part banked** | down | down by the unbanked part | decrease by the banked part |
+
+Example: 500,000 collected and held, 500,000 awaiting banking; 200,000 used
+from unbanked cash -> collected 500,000, used 200,000, available 300,000,
+awaiting banking 300,000.
+
+Checks (all server-side): unbanked cash cannot exceed the Mukululo cash that
+really exists unbanked on that date (never Friday/Sunday cash); banked funds
+cannot exceed the Mukululo money actually banked (recorded deposits owned by
+Mukululo, less earlier banked uses) nor the chosen account's estimated balance.
+Source amounts must add up to the use. A split is supported with at most one
+unbanked part and one bank account; to pay from two bank accounts, record two
+uses. A historical-movement link cannot be mixed with other sources.
+
+The Add Use form shows Available Mukululo, Unbanked Mukululo cash and Banked
+Mukululo, and the preview shows **Fund allocation** and **Payment source**
+separately, with cash awaiting banking before -> after.
+
+### Banking effects
+* `awaiting_banking(MUKULULO)`, the pooled overall awaiting-banking figure, the
+  dashboard cards, Banking > Monthly ("Mukululo Cash Used") and the Awaiting
+  Banking report all subtract ACTIVE unbanked uses. A deposit larger than what
+  remains is refused by the existing deposit check (override with a reason is
+  the pre-existing escape hatch and is flagged on the deposit).
+* A **back-dated** deposit also cannot bank cash spent on a later date.
+* Banked uses use the existing bank-adjustment mechanism (no parallel ledger).
+  Bank adjustments are an immutable ledger, so a void adds the opposite
+  **INCREASE** adjustment (linked on the use) instead of deleting anything.
+* Every create/void writes audit entries for the use and for each adjustment.
+
+### Void
+Voiding reverses **both** sides: the allocation is released, unbanked cash
+returns to cash awaiting banking, a bank adjustment is reversed, and a
+historical-movement link is freed (the movement itself is never modified).
+
+## The older "pre-bank issued cash" (historical cash movement) - read before deploying
 The app already has a *cash-position* deduction: `historical_issued_allocated`
 on `HistoricalOfficialMonthlyTotal` and `HistoricalCashMovement` rows. It was
 loaded from the ledger with the history import (it is **data, not a constant in
-code**; no amount, date or purpose is stored in the code). It is **pooled** over Mukululo and
-Friday/Sunday, and it only reduces **cash awaiting banking** (dashboard "Pre-bank
-outflow already deducted", Banking > Monthly). It has never reduced any Mukululo
-fund balance, and the new feature does not read, change or replace it.
+code**; no amount, date or purpose is stored in the code). It is **pooled** over
+Mukululo and Friday/Sunday and reduces **cash awaiting banking** only. The new
+feature never reads it as a Mukululo deduction, never changes it, and nothing
+was migrated or invented.
 
-So the two cannot double-deduct: they are different ledgers (cash awaiting
-banking vs Mukululo fund balance). Nothing was migrated and no production
-figure was invented.
+**If a historical movement and a Mukululo use are the SAME real payment** (for
+example the land purchase), that cash has already been taken out of cash
+awaiting banking once. Do **not** record it as unbanked cash (that would deduct
+it twice). Record it with **Paid from = Already recorded as historical pre-bank
+cash** and pick that movement. Then:
+* the Mukululo fund recognises the use (available goes down),
+* cash awaiting banking stays exactly as it is,
+* the movement is untouched and is traceable from the use's detail page,
+* the same movement (or part of it) cannot be linked to two active uses.
 
-**If** part of that historical issued cash was a Mukululo use (for example the
-land purchase) and you want it to reduce the Mukululo *available* balance, an
-Admin must enter it once, by hand, after deployment: **Banking > Mukululo Use >
-Add Use** with the real date, amount, purpose (e.g. "Land"), recipient and a
-reference. Date it on the real payment date. It is funded from Mukululo money
-collected on/before that date. Leave the historical issued-cash records as they
-are. Do not add a second entry for the same payment.
+As a guard, choosing *unbanked cash* while an unlinked historical movement has
+the same amount or the same date is refused until you either switch to the link
+or tick "This is a different payment".
 
-Note: because a use is a fund-ledger record only, recording it does not change
-"cash awaiting banking". If a *new* use is paid out of un-banked cash, that cash
-movement is a separate matter for the existing banking workflow.
+### Manual procedure for the existing land payment (after deployment)
+1. Admin: find the real land payment in **Banking > Monthly > Historical
+   Pre-Bank Cash Movements**. Decide whether that movement *is* the land payment.
+2. If **yes**: **Banking > Mukululo Use > Add Use**: real payment date, the real
+   amount, purpose "Land", recipient, reference, **Paid from = Already recorded
+   as historical pre-bank cash**, select that movement. Confirm. Nothing about
+   cash awaiting banking changes.
+3. If it was paid from **bank** instead: Paid from = Banked funds and choose the
+   account (a bank adjustment is posted - do not also post one by hand).
+4. If it was a **separate, unrecorded** cash payment: Paid from = Unbanked cash
+   and tick "different payment".
+5. If part of one movement is the land payment (the movement was bigger), the
+   link can cover part of it; the remainder stays available to link elsewhere.
+Do not enter a second entry for the same payment. A wrong entry can be voided
+(reason required) and re-entered; nothing is deleted.
+
+### Uses saved before payment sources existed
+A use created before this feature has no source rows. It shows **Not recorded**
+and changes no cash or bank figure (exactly as when it was saved). To give it a
+source, void it and add it again with the correct **Paid from**.

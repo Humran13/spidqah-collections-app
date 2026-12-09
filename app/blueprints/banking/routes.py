@@ -17,11 +17,11 @@ from app.models import (
     HistoricalCashMovement,
     TransactionStatus,
 )
-from app.services.banking import awaiting_banking, estimated_balance
+from app.services.banking import awaiting_banking, deposit_available, estimated_balance
 from app.services.totals import month_official_fund_total
 from app.services.pooled_cash import (
     month_gross_pooled, month_historical_issued, month_pooled_deposited, month_adjusted_remaining,
-    overall_awaiting_banking, pooled_historical_issued_all_time,
+    overall_awaiting_banking, pooled_historical_issued_all_time, month_unbanked_used,
 )
 from app.services.audit import log_audit
 from app.utils import roles_required, parse_amount_ugx, parse_amount_ugx_allow_zero
@@ -76,7 +76,7 @@ def new_deposit():
             return render_template("banking/deposit_form.html", form=form)
 
         fund = FundType[form.fund.data]
-        available = awaiting_banking(fund, upto=form.deposit_date.data)
+        available = deposit_available(fund, form.deposit_date.data)
         exceeds = amount > available
 
         if exceeds and not form.override.data:
@@ -219,19 +219,21 @@ def monthly_view():
         gross_pooled = month_gross_pooled(year, m)
         historical_issued = month_historical_issued(year, m)
         adjusted_remaining = month_adjusted_remaining(year, m)
+        mukululo_cash_used = month_unbanked_used(year, m)
 
         rows.append({
             "month": m,
             "month_name": month_name[m],
             "mukululo_collected": mukululo_collected,
             "mukululo_deposited": mukululo_deposited,
-            "mukululo_remaining": mukululo_collected - mukululo_deposited,
+            "mukululo_cash_used": mukululo_cash_used,
+            "mukululo_remaining": mukululo_collected - mukululo_deposited - mukululo_cash_used,
             "fs_collected": fs_collected,
             "fs_deposited": fs_deposited,
             "fs_remaining": fs_collected - fs_deposited,
             "total_collected": mukululo_collected + fs_collected,
             "total_deposited": mukululo_deposited + fs_deposited,
-            "total_remaining": (mukululo_collected + fs_collected) - (mukululo_deposited + fs_deposited),
+            "total_remaining": (mukululo_collected + fs_collected) - (mukululo_deposited + fs_deposited) - mukululo_cash_used,
             "gross_pooled": gross_pooled,
             "historical_issued": historical_issued,
             "adjusted_remaining": adjusted_remaining,
@@ -247,6 +249,7 @@ def monthly_view():
             "month": 12, "month_name": f"December {year - 1}",
             "gross_pooled": prev_gross,
             "historical_issued": month_historical_issued(year - 1, 12),
+            "cash_used": month_unbanked_used(year - 1, 12),
             "deposited": month_pooled_deposited(year - 1, 12),
             "adjusted_remaining": month_adjusted_remaining(year - 1, 12),
         }

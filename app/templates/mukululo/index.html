@@ -16,6 +16,7 @@
 {% endif %}
 
 {% include "mukululo/_summary.html" %}
+<p class="small text-muted mb-3" id="cash-position">Unbanked Mukululo cash available: <strong class="num">{{ overview.unbanked | ugx }}</strong> &middot; Banked Mukululo available: <strong class="num">{{ overview.banked | ugx }}</strong></p>
 
 <div class="segmented mb-3 no-print" role="tablist">
   <a href="{{ url_for('mukululo.index') }}" class="{{ 'active' if show == 'active' }}">History</a>
@@ -26,7 +27,7 @@
 <div class="card d-none d-md-block">
   <div class="table-responsive">
     <table class="table table-hover align-middle">
-      <thead><tr><th>Date</th><th>Purpose</th><th>Recipient</th><th class="text-end">Amount</th><th>Funded from</th><th>Recorded by</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Purpose</th><th>Recipient</th><th class="text-end">Amount</th><th>Funded from</th><th>Paid from</th><th>Recorded by</th><th></th></tr></thead>
       <tbody>
       {% for r in rows %}
         <tr class="{{ 'text-muted' if not r.is_active }}">
@@ -36,11 +37,12 @@
           <td>{{ r.recipient or '—' }}</td>
           <td class="text-end {{ 'text-decoration-line-through' if not r.is_active }}">{{ r.amount | ugx }}</td>
           <td class="small">{% for a in r.allocations %}{{ ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][a.source_month] }} {{ a.source_year }}{{ ', ' if not loop.last }}{% endfor %}</td>
+          <td class="small">{{ r.source_label }}</td>
           <td class="small">{{ r.created_by.display_name }}<div class="text-muted">{{ r.created_at.strftime('%d %b %Y') }}</div></td>
           <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('mukululo.detail', disbursement_id=r.id) }}">Details</a></td>
         </tr>
       {% else %}
-        <tr><td colspan="7" class="text-center text-muted py-4">No uses recorded.</td></tr>
+        <tr><td colspan="8" class="text-center text-muted py-4">No uses recorded.</td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -55,7 +57,7 @@
         <div class="mrc-meta">{{ r.use_date.strftime('%d %b %Y') }}{% if r.recipient %} &middot; {{ r.recipient }}{% endif %}</div></div>
       <div class="mrc-amount {{ 'text-decoration-line-through text-muted' if not r.is_active }}">{{ r.amount | ugx }}</div>
     </div>
-    <div class="mrc-meta">{{ r.created_by.display_name }}{% if not r.is_active %} &middot; <span class="badge badge-soft-bad">Voided</span>{% endif %}</div>
+    <div class="mrc-meta">Paid from: {{ r.source_label }} &middot; {{ r.created_by.display_name }}{% if not r.is_active %} &middot; <span class="badge badge-soft-bad">Voided</span>{% endif %}</div>
     <div class="mrc-actions"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('mukululo.detail', disbursement_id=r.id) }}">Details</a></div>
   </div>
   {% else %}

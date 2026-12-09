@@ -25,12 +25,33 @@
     </div></div>
   </div>
   <div class="col-12 col-lg-6">
-    <div class="card"><div class="card-header">Allocation breakdown</div>
+    <div class="card"><div class="card-header">Fund allocation <span class="small text-muted fw-normal">- which months' collections fund it</span></div>
       <table class="table table-sm mb-0">
         <thead><tr><th>Funded from</th><th class="text-end">Amount</th></tr></thead>
         <tbody>{% for a in row.allocations %}<tr><td>{{ ['','January','February','March','April','May','June','July','August','September','October','November','December'][a.source_month] }} {{ a.source_year }}</td><td class="text-end num">{{ a.amount | ugx }}</td></tr>{% endfor %}</tbody>
         <tfoot><tr><th>Total</th><th class="text-end num">{{ row.amount | ugx }}</th></tr></tfoot>
       </table>
+    </div>
+    <div class="card mt-3" id="payment-source"><div class="card-header">Payment source <span class="small text-muted fw-normal">- where the money physically came from</span></div>
+      {% if row.sources %}
+      <table class="table table-sm mb-0">
+        <tbody>
+        {% for x in row.sources %}
+          <tr><td>
+            {% if x.source_type.value == 'UNBANKED_CASH' %}Unbanked cash
+              <div class="small text-muted">Cash awaiting banking {{ 'was reduced' if row.is_active else 'was reduced, restored on void' }}.</div>
+            {% elif x.source_type.value == 'BANKED_FUNDS' %}Banked funds - {{ x.bank_account.name }}
+              <div class="small text-muted">Bank adjustment #{{ x.bank_adjustment_id }} (decrease){% if x.reversal_adjustment_id %}; reversed by adjustment #{{ x.reversal_adjustment_id }}{% endif %}. Cash awaiting banking unchanged.</div>
+            {% else %}Historical pre-bank cash
+              <div class="small text-muted">Already recorded in the pre-bank movement of {{ x.cash_movement.movement_date.strftime('%d %b %Y') }} ({{ x.cash_movement.amount | ugx }}){% if x.cash_movement.description %}: {{ x.cash_movement.description }}{% endif %}. Not deducted again.</div>
+            {% endif %}
+          </td><td class="text-end num">{{ x.amount | ugx }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="card-body small text-muted mb-0">Not recorded (saved before payment sources existed). No cash or bank figure was changed by this use.</div>
+      {% endif %}
     </div>
   </div>
 </div>
@@ -52,12 +73,12 @@
   </div>
   <div class="col-12 col-lg-6">
     <div class="card border-danger"><div class="card-header">Void</div><div class="card-body">
-      <form method="post" action="{{ url_for('mukululo.void', disbursement_id=row.id) }}" onsubmit="return confirm('Void this use and release its allocations?');">
+      <form method="post" action="{{ url_for('mukululo.void', disbursement_id=row.id) }}" onsubmit="return confirm('Void this use? Its allocations are released and any cash or bank effect is reversed.');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="form-label" for="reason">Reason</label>
         <input class="form-control mb-2" id="reason" name="reason" required maxlength="500">
         <button class="btn btn-outline-danger" type="submit">Void</button>
-        <div class="form-text mt-2">The record is kept. The money becomes available again. Contributions are not affected.</div>
+        <div class="form-text mt-2">The record is kept. The money becomes available again, cash awaiting banking is restored and any bank adjustment is reversed. Contributions are not affected.</div>
       </form>
     </div></div>
   </div>

@@ -20,6 +20,7 @@ from app.models import (
     HistoricalOfficialMonthlyTotal,
     MukululoDisbursement,
     MukululoDisbursementAllocation,
+    MukululoSourceType,
     TransactionStatus,
 )
 from app.services import historical_book as hb
@@ -58,9 +59,18 @@ def fund(db, admin_user, alice):
 
 
 def use(db, user, d, amount, purpose="Land payment", **kw):
+    """Record a use. Allocation tests do not care about the payment source,
+    so default to paying it from unbanked cash (the common case)."""
+    kw.setdefault("sources", [mf.SourceSpec(MukululoSourceType.UNBANKED_CASH, amount)])
     row = mf.create_disbursement(d, amount, purpose, user, today=TODAY_FUND, **kw)
     db.session.commit()
     return row
+
+
+def sig(d, amount, specs=None):
+    """The signature the Add Use preview would hand back for these inputs."""
+    specs = specs or [mf.SourceSpec(MukululoSourceType.UNBANKED_CASH, amount)]
+    return mf.combined_signature(mf.plan_allocation(d, amount), mf.plan_sources(d, amount, specs))
 
 
 def alloc(row):
@@ -142,14 +152,14 @@ class TestAllocation:
 
     def test_preview_equals_saved_allocation(self, db, admin_user, fund):
         plan = mf.plan_allocation(date(2026, 12, 8), 1_000_000)
-        row = use(db, admin_user, date(2026, 12, 8), 1_000_000, expected_signature=plan.signature)
+        row = use(db, admin_user, date(2026, 12, 8), 1_000_000, expected_signature=sig(date(2026, 12, 8), 1_000_000))
         assert [(l.year, l.month, l.amount) for l in plan.lines] == alloc(row)
 
     def test_stale_preview_is_refused(self, db, admin_user, fund):
-        plan = mf.plan_allocation(date(2026, 12, 8), 1_000_000)
+        stale = sig(date(2026, 12, 8), 1_000_000)
         use(db, admin_user, date(2026, 12, 8), 100_000)                    # balances move after the preview
         with pytest.raises(mf.DisbursementError) as e:
-            use(db, admin_user, date(2026, 12, 8), 1_000_000, expected_signature=plan.signature)
+            use(db, admin_user, date(2026, 12, 8), 1_000_000, expected_signature=stale)
         assert "Balances changed" in str(e.value)
         assert MukululoDisbursement.query.count() == 1
 
@@ -267,8 +277,13 @@ class TestSeparationFromContributions:
         mf.void_disbursement(row, admin_user, "undo")
         db.session.commit()
         after = fingerprint(client)
-        assert mid == before and after == before
-        assert before["awaiting"]["MUKULULO"] == 1_500_000      # banking still sees gross cash, untouched
+        # Paid from unbanked cash, so cash awaiting banking (and only that) moves; see test_mukululo_sources.py.
+        cash_keys = ("awaiting", "pooled_awaiting", "awaiting_rpt")
+        assert mid["awaiting"]["MUKULULO"] == before["awaiting"]["MUKULULO"] - 1_000_000
+        strip = lambda fp: {k: v for k, v in fp.items() if k not in cash_keys}
+        assert strip(mid) == strip(before)          # close, reconciliations, deposits, totals: untouched
+        assert after == before                      # a void restores everything, awaiting included
+        assert before["awaiting"]["MUKULULO"] == 1_500_000
 
     def test_viewing_pages_writes_nothing(self, client, db, admin_user, fund):
         use(db, admin_user, date(2026, 12, 8), 100_000)
@@ -360,7 +375,7 @@ class TestReportingAndDashboard:
 class TestPermissions:
     def post_use(self, client, d="2026-12-08", amount="1000", action="save", sig=""):
         return client.post("/mukululo-use/new", data={"use_date": d, "amount": amount, "purpose": "Land payment",
-                                                      "action": action, "plan_signature": sig})
+                                                      "paid_from": "UNBANKED", "action": action, "plan_signature": sig})
 
     def test_collector_has_no_access(self, client, db, collector_user, fund):
         login(client, "collector1")
@@ -413,7 +428,7 @@ class TestFlow:
     def test_preview_then_confirm_saves_exactly_the_previewed_allocation(self, client, db, admin_user, fund):
         login(client, "admin1")
         data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land payment", "recipient": "Seller",
-                "reference": "R1", "note": "", "action": "preview"}
+                "reference": "R1", "note": "", "paid_from": "UNBANKED", "action": "preview"}
         html = client.post("/mukululo-use/new", data=data).data.decode()
         assert "Allocation preview" in html and "December 2026" in html and "UGX 500,000" in html
         assert "Remaining available after use" in html
@@ -423,19 +438,19 @@ class TestFlow:
         row = MukululoDisbursement.query.one()
         assert alloc(row) == [(2026, 12, 300_000), (2026, 11, 500_000), (2026, 10, 200_000)]
         page = client.get(f"/mukululo-use/{row.id}").data.decode()
-        assert "Allocation breakdown" in page and "October 2026" in page and "Audit trail" in page
+        assert "Fund allocation" in page and "Payment source" in page and "October 2026" in page and "Audit trail" in page
 
     def test_insufficient_balance_blocks_save_in_the_ui(self, client, db, admin_user, fund):
         login(client, "admin1")
         resp = client.post("/mukululo-use/new", data={"use_date": "2026-12-08", "amount": "1,600,000", "purpose": "Land",
-                                                      "action": "save", "plan_signature": "x"})
+                                                      "paid_from": "UNBANKED", "action": "save", "plan_signature": "x"})
         text = resp.data.decode()
         assert "Available Mukululo is UGX 1,500,000. You cannot disburse UGX 1,600,000." in text
         assert "Confirm Use" not in text and MukululoDisbursement.query.count() == 0
 
     def test_stale_confirmation_is_rejected_and_reshown(self, client, db, admin_user, fund):
         login(client, "admin1")
-        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land", "action": "save", "plan_signature": "stale"}
+        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land", "paid_from": "UNBANKED", "action": "save", "plan_signature": "stale"}
         resp = client.post("/mukululo-use/new", data=data)
         assert resp.status_code == 200 and b"Balances changed" in resp.data and b"Confirm Use" in resp.data
         assert MukululoDisbursement.query.count() == 0

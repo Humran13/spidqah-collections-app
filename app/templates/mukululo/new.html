@@ -9,9 +9,11 @@
 <div class="row g-3" style="max-width: 980px;">
   <div class="col-12 col-lg-6">
     <div class="card"><div class="card-body">
-      <div class="d-flex justify-content-between align-items-baseline mb-2">
-        <span class="stat-label mb-0">Available</span><strong class="num fs-5" id="available-total">{{ summary.available | ugx }}</strong>
+      <div class="d-flex justify-content-between align-items-baseline">
+        <span class="stat-label mb-0">Available Mukululo</span><strong class="num fs-5" id="available-total">{{ summary.available | ugx }}</strong>
       </div>
+      <div class="d-flex justify-content-between small text-muted"><span>Unbanked Mukululo cash</span><span class="num" id="available-unbanked">{{ overview.unbanked | ugx }}</span></div>
+      <div class="d-flex justify-content-between small text-muted mb-2"><span>Banked Mukululo</span><span class="num" id="available-banked">{{ overview.banked | ugx }}</span></div>
       <form method="post" id="use-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="preview">
@@ -22,6 +24,38 @@
             <input class="form-control" id="amount" name="amount" inputmode="numeric" required autocomplete="off" value="{{ form.amount }}"></div>
           <div class="col-12"><label class="form-label" for="purpose">Purpose</label>
             <input class="form-control" id="purpose" name="purpose" required maxlength="200" placeholder="e.g. Land payment" value="{{ form.purpose }}"></div>
+          <div class="col-12">
+            <label class="form-label" for="paid_from">Paid from</label>
+            <select class="form-select" id="paid_from" name="paid_from" required>
+              <option value="">Choose where the money came from...</option>
+              <option value="UNBANKED" {{ 'selected' if form.paid_from == 'UNBANKED' }}>Unbanked cash</option>
+              <option value="BANKED" {{ 'selected' if form.paid_from == 'BANKED' }}>Banked funds (bank account)</option>
+              <option value="SPLIT" {{ 'selected' if form.paid_from == 'SPLIT' }}>Part unbanked, part banked</option>
+              {% if overview.movements or form.paid_from == 'RECORDED' %}
+              <option value="RECORDED" {{ 'selected' if form.paid_from == 'RECORDED' }}>Already in historical pre-bank cash</option>
+              {% endif %}
+            </select>
+            <div class="form-text">Not guessed: cash and bank figures change according to what you choose.</div>
+          </div>
+          <div class="col-12" data-pf="SPLIT"><label class="form-label" for="unbanked_part">Part from unbanked cash (UGX)</label>
+            <input class="form-control" id="unbanked_part" name="unbanked_part" inputmode="numeric" autocomplete="off" value="{{ form.unbanked_part }}">
+            <div class="form-text">The rest of the amount comes from the bank account below.</div></div>
+          <div class="col-12" data-pf="BANKED SPLIT"><label class="form-label" for="bank_account_id">Bank account</label>
+            <select class="form-select" id="bank_account_id" name="bank_account_id">
+              <option value="">Choose account...</option>
+              {% for acc, bal in overview.accounts %}<option value="{{ acc.id }}" {{ 'selected' if form.bank_account_id == acc.id|string }}>{{ acc.name }} - balance {{ bal | ugx }}</option>{% endfor %}
+            </select></div>
+          <div class="col-12" data-pf="RECORDED"><label class="form-label" for="cash_movement_id">Historical pre-bank movement</label>
+            <select class="form-select" id="cash_movement_id" name="cash_movement_id">
+              <option value="">Choose movement...</option>
+              {% for mv, rem in overview.movements %}<option value="{{ mv.id }}" {{ 'selected' if form.cash_movement_id == mv.id|string }}>{{ mv.movement_date.strftime('%d %b %Y') }} - {{ rem | ugx }}{% if mv.description %} - {{ mv.description[:40] }}{% endif %}</option>{% endfor %}
+            </select>
+            <div class="form-text">Use this only if this is the same real payment as that movement. Cash awaiting banking is not reduced again.</div></div>
+          {% if overview.movements %}
+          <div class="col-12" data-pf="UNBANKED SPLIT"><div class="form-check">
+            <input class="form-check-input" type="checkbox" id="confirm_distinct" name="confirm_distinct" value="1" {{ 'checked' if form.confirm_distinct == '1' }}>
+            <label class="form-check-label small" for="confirm_distinct">This is a different payment from the historical pre-bank movements on record.</label></div></div>
+          {% endif %}
           <div class="col-12 col-sm-6"><label class="form-label" for="recipient">Recipient</label>
             <input class="form-control" id="recipient" name="recipient" maxlength="200" value="{{ form.recipient }}"></div>
           <div class="col-12 col-sm-6"><label class="form-label" for="reference">Reference</label>
@@ -35,12 +69,13 @@
   </div>
 
   <div class="col-12 col-lg-6">
-    {% if plan and plan.ok %}
+    {% if plan and plan.ok and sources %}
     <div class="card border-success" id="preview">
       <div class="card-header">Allocation preview</div>
       <div class="card-body">
         <div class="d-flex justify-content-between"><span>Requested</span><strong class="num">{{ plan.amount | ugx }}</strong></div>
         <div class="d-flex justify-content-between mb-2"><span>Available on {{ plan.use_date.strftime('%d %b %Y') }}</span><strong class="num">{{ plan.available | ugx }}</strong></div>
+        <div class="stat-label mt-2">Fund allocation <span class="text-muted text-lowercase">- which months' collections fund it</span></div>
         <table class="table table-sm mb-2">
           <thead><tr><th>Month</th><th class="text-end">Allocated</th></tr></thead>
           <tbody>
@@ -49,23 +84,50 @@
           <tfoot><tr><th>Total</th><th class="text-end num">{{ plan.allocated | ugx }}</th></tr></tfoot>
         </table>
         <div class="d-flex justify-content-between pt-2 border-top"><span>Remaining available after use</span><strong class="num">{{ plan.remaining_after | ugx }}</strong></div>
+
+        <div class="stat-label mt-3">Payment source <span class="text-muted text-lowercase">- where the money physically came from</span></div>
+        <table class="table table-sm mb-2" id="source-preview">
+          <tbody>
+          {% for l in sources.lines %}
+            <tr><td>{{ l.label }}<div class="small text-muted">{{ l.detail }}</div></td><td class="text-end num">{{ l.spec.amount | ugx }}</td></tr>
+            <tr><td colspan="2" class="small text-muted border-0 pt-0">{{ l.effect }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <div class="d-flex justify-content-between"><span>Cash awaiting banking</span><span class="num">{{ sources.cash_awaiting_before | ugx }} &rarr; <strong>{{ sources.cash_awaiting_after | ugx }}</strong></span></div>
+
         <form method="post" class="mt-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="save">
-          <input type="hidden" name="plan_signature" value="{{ plan.signature }}">
-          {% for k in ['use_date', 'amount', 'purpose', 'recipient', 'reference', 'note'] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
+          <input type="hidden" name="plan_signature" value="{{ signature }}">
+          {% for k in ['use_date', 'amount', 'purpose', 'recipient', 'reference', 'note', 'paid_from', 'bank_account_id', 'unbanked_part', 'cash_movement_id', 'confirm_distinct'] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
           <button class="btn btn-success w-100" type="submit">Confirm Use</button>
         </form>
         <p class="form-text mb-0 mt-2">To change anything, edit the form and preview again.</p>
       </div>
     </div>
-    {% elif plan %}
+    {% elif plan and not plan.ok %}
     <div class="alert alert-danger mb-0" id="insufficient">{{ error }}</div>
+    {% elif plan %}
+    <div class="alert alert-danger mb-0" id="source-error">{{ error }}</div>
     {% elif error %}
     <div class="alert alert-danger mb-0">{{ error }}</div>
     {% else %}
-    <div class="card"><div class="card-body text-muted">Enter the date and amount, then Preview to see which months fund it. Current month is used first, then earlier months.</div></div>
+    <div class="card"><div class="card-body text-muted">Enter the date, amount and Paid from, then Preview. You will see which months fund it (current month first, then earlier months) and where the money came from, kept separate.</div></div>
     {% endif %}
   </div>
 </div>
+<script>
+(function () {
+  var sel = document.getElementById('paid_from');
+  if (!sel) return;
+  function sync() {
+    document.querySelectorAll('[data-pf]').forEach(function (el) {
+      el.classList.toggle('d-none', el.getAttribute('data-pf').split(' ').indexOf(sel.value) === -1);
+    });
+  }
+  sel.addEventListener('change', sync);
+  sync();
+})();
+</script>
 {% endblock %}

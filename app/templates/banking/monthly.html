@@ -25,7 +25,8 @@
   <strong>{{ dec_prev.month_name }}</strong> (shown for running-balance context - not part of {{ year }}'s collection statistics):
   Gross pooled {{ dec_prev.gross_pooled | ugx }},
   historical issued allocated {{ dec_prev.historical_issued | ugx }},
-  deposited {{ dec_prev.deposited | ugx }},
+  {% if dec_prev.cash_used %}Mukululo cash used before banking {{ dec_prev.cash_used | ugx }},
+  {% endif %}  deposited {{ dec_prev.deposited | ugx }},
   adjusted remaining <strong>{{ dec_prev.adjusted_remaining | ugx }}</strong>.
 </div>
 {% endif %}
@@ -36,7 +37,7 @@
       <thead class="table-light">
         <tr>
           <th>Month</th>
-          <th class="text-end">Mukululo Collected</th><th class="text-end">Mukululo Deposited</th><th class="text-end">Mukululo Remaining</th>
+          <th class="text-end">Mukululo Collected</th><th class="text-end">Mukululo Deposited</th><th class="text-end">Mukululo Cash Used</th><th class="text-end">Mukululo Remaining</th>
           <th class="text-end">F&amp;S Collected</th><th class="text-end">F&amp;S Deposited</th><th class="text-end">F&amp;S Remaining</th>
           <th class="text-end">Gross Pooled Collected</th>
           <th class="text-end">Historical Issued Allocated</th>
@@ -49,6 +50,7 @@
           <td>{{ row.month_name }}</td>
           <td class="text-end">{{ row.mukululo_collected | ugx }}</td>
           <td class="text-end">{{ row.mukululo_deposited | ugx }}</td>
+          <td class="text-end {{ 'text-warning' if row.mukululo_cash_used > 0 }}">{{ row.mukululo_cash_used | ugx }}</td>
           <td class="text-end {{ 'text-danger' if row.mukululo_remaining > 0 }}">{{ row.mukululo_remaining | ugx }}</td>
           <td class="text-end">{{ row.fs_collected | ugx }}</td>
           <td class="text-end">{{ row.fs_deposited | ugx }}</td>

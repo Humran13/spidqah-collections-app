@@ -32,6 +32,7 @@ from app.models import (
     BankDeposit,
 )
 from app.services.totals import month_bounds, month_official_fund_total
+from app.services.mukululo_cash import unbanked_used_total
 from app.models import FundType
 
 
@@ -62,12 +63,21 @@ def month_pooled_deposited(year: int, month: int) -> int:
     return int(total or 0)
 
 
+def month_unbanked_used(year: int, month: int) -> int:
+    """Mukululo cash spent from the unbanked pile by uses DATED in this month
+    (see app.services.mukululo_fund). Reduces what is left to bank."""
+    start, end = month_bounds(year, month)
+    return unbanked_used_total(start=start, end=end)
+
+
 def month_adjusted_remaining(year: int, month: int) -> int:
     """Cash actually still available to bank for this month, after
-    deducting pre-bank historical issues and actual deposits. Never
-    double-deducts: issued cash and deposits are wholly separate figures
-    summed once each."""
-    return month_gross_pooled(year, month) - month_historical_issued(year, month) - month_pooled_deposited(year, month)
+    deducting pre-bank historical issues, Mukululo cash used before banking,
+    and actual deposits. Never double-deducts: each is a wholly separate
+    figure summed once (a use recorded against a historical cash movement
+    is NOT an unbanked-cash source, so it is not counted twice)."""
+    return (month_gross_pooled(year, month) - month_historical_issued(year, month)
+            - month_unbanked_used(year, month) - month_pooled_deposited(year, month))
 
 
 def pooled_historical_issued_all_time() -> int:
@@ -93,7 +103,7 @@ def historical_cash_movements_total(upto: date = None, movement_type=None) -> in
     return int(total or 0)
 
 
-def overall_awaiting_banking() -> int:
+def overall_awaiting_banking(upto: date = None) -> int:
     """The corrected, pooled, all-time 'cash that still exists and can
     actually be banked' figure for the dashboard - NOT simply the sum of
     the two per-fund awaiting-banking cards, which deliberately do not
@@ -103,6 +113,8 @@ def overall_awaiting_banking() -> int:
     from app.services.totals import collected_fund_total_all_time
     from app.services.banking import deposited_fund_total_all_time
 
-    gross = collected_fund_total_all_time(FundType.MUKULULO) + collected_fund_total_all_time(FundType.FRIDAY_SUNDAY)
-    deposited = deposited_fund_total_all_time(FundType.MUKULULO) + deposited_fund_total_all_time(FundType.FRIDAY_SUNDAY)
-    return gross - pooled_historical_issued_all_time() - deposited
+    gross = (collected_fund_total_all_time(FundType.MUKULULO, upto=upto)
+             + collected_fund_total_all_time(FundType.FRIDAY_SUNDAY, upto=upto))
+    deposited = (deposited_fund_total_all_time(FundType.MUKULULO, upto=upto)
+                 + deposited_fund_total_all_time(FundType.FRIDAY_SUNDAY, upto=upto))
+    return gross - pooled_historical_issued_all_time() - unbanked_used_total(upto=upto) - deposited

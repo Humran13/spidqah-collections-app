@@ -11,6 +11,7 @@ from app.models import (
     AdjustmentDirection,
 )
 from app.services.totals import collected_fund_total_all_time
+from app.services.mukululo_cash import unbanked_used_total
 
 
 def deposited_fund_total_all_time(fund: FundType, upto: date = None) -> int:
@@ -22,9 +23,25 @@ def deposited_fund_total_all_time(fund: FundType, upto: date = None) -> int:
 
 
 def awaiting_banking(fund: FundType, upto: date = None) -> int:
+    """Collected - deposited, and (Mukululo only) minus Mukululo cash already
+    spent from the unbanked pile by an ACTIVE Mukululo use. That cash no
+    longer exists to be banked."""
     collected = collected_fund_total_all_time(fund, upto=upto)
     deposited = deposited_fund_total_all_time(fund, upto=upto)
-    return collected - deposited
+    spent_unbanked = unbanked_used_total(upto=upto) if fund == FundType.MUKULULO else 0
+    return collected - deposited - spent_unbanked
+
+
+def deposit_available(fund: FundType, deposit_date: date) -> int:
+    """How much may be deposited on ``deposit_date`` for ``fund``.
+
+    Normally the awaiting-banking figure as of that date. If Mukululo cash was
+    spent from the unbanked pile on a LATER date, the stricter all-time figure
+    applies too, so back-dating a deposit cannot bank cash already spent."""
+    available = awaiting_banking(fund, upto=deposit_date)
+    if fund == FundType.MUKULULO and unbanked_used_total() > unbanked_used_total(upto=deposit_date):
+        available = min(available, awaiting_banking(fund))
+    return available
 
 
 def deposits_into_account_total(bank_account_id: int, upto: date = None) -> int:

@@ -44,20 +44,33 @@ def index():
     return render_template(
         "mukululo/index.html", summary=fund.summary(), rows=rows, show=show,
         over_allocated=fund.over_allocated_months(), pooled_issued=pooled_historical_issued_all_time(),
-        can_create=current_user.role in CREATE_ROLES)
+        can_create=current_user.role in CREATE_ROLES, overview=fund.payment_overview())
+
+
+FORM_FIELDS = ("use_date", "amount", "purpose", "recipient", "reference", "note",
+               "paid_from", "bank_account_id", "unbanked_part", "cash_movement_id", "confirm_distinct")
+
+
+def _int_or_none(value):
+    try:
+        return int(value) if value not in (None, "") else None
+    except ValueError:
+        return None
 
 
 @mukululo_bp.route("/new", methods=["GET", "POST"])
 @login_required
 @roles_required(*CREATE_ROLES)
 def new():
-    form = {k: request.form.get(k, "") for k in ("use_date", "amount", "purpose", "recipient", "reference", "note")}
+    form = {k: request.form.get(k, "") for k in FORM_FIELDS}
     if request.method == "GET":
         form["use_date"] = date.today().isoformat()
-        return render_template("mukululo/new.html", form=form, plan=None, summary=fund.summary())
+        return render_template("mukululo/new.html", form=form, plan=None, sources=None, summary=fund.summary(),
+                               overview=fund.payment_overview())
 
     action = request.form.get("action", "preview")
-    plan, error = None, None
+    plan, sources, error = None, None, None
+    use_date = None
     try:
         use_date = parse_iso_date(form["use_date"])
         if use_date is None:
@@ -73,10 +86,22 @@ def new():
         if not plan.ok:
             raise fund.DisbursementError(fund.insufficient_message(plan))
 
+        unbanked_part = None
+        if form["paid_from"].upper() == "SPLIT":
+            try:
+                unbanked_part = parse_amount_ugx(form["unbanked_part"])
+            except ValueError:
+                raise fund.DisbursementError("For a split, enter how much came from unbanked cash.")
+        specs = fund.specs_from_choice(form["paid_from"], amount, unbanked_part=unbanked_part,
+                                       bank_account_id=_int_or_none(form["bank_account_id"]),
+                                       cash_movement_id=_int_or_none(form["cash_movement_id"]))
+        confirm_distinct = form["confirm_distinct"] == "1"
+        sources = fund.plan_sources(use_date, amount, specs, confirm_distinct=confirm_distinct)
+
         if action == "save":
             row = fund.create_disbursement(
                 use_date, amount, form["purpose"], current_user, recipient=form["recipient"],
-                reference=form["reference"], note=form["note"],
+                reference=form["reference"], note=form["note"], sources=specs, confirm_distinct=confirm_distinct,
                 expected_signature=request.form.get("plan_signature") or "")
             db.session.commit()
             flash(f"Use recorded: UGX {amount:,}. Available Mukululo is now UGX {fund.available_balance():,}.", "success")
@@ -84,8 +109,10 @@ def new():
     except fund.DisbursementError as exc:
         db.session.rollback()
         error = str(exc)
-        flash(error, "danger")           # `plan` (if any) is the fresh one: shown again for re-confirmation
-    return render_template("mukululo/new.html", form=form, plan=plan, error=error, summary=fund.summary())
+        flash(error, "danger")           # `plan`/`sources` (if any) are the fresh ones: shown again for re-confirmation
+    return render_template("mukululo/new.html", form=form, plan=plan, sources=sources, error=error,
+                           signature=fund.combined_signature(plan, sources) if plan and sources and plan.ok else "",
+                           summary=fund.summary(), overview=fund.payment_overview(use_date))
 
 
 @mukululo_bp.route("/<int:disbursement_id>")

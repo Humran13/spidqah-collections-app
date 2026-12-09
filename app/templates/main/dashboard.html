@@ -69,6 +69,7 @@
         </div>
         <div class="stat-value">{{ cards.mukululo.collected | ugx }}</div>
         <div class="stat-sub d-flex justify-content-between"><span>Banked</span><strong class="num">{{ cards.mukululo.banked | ugx }}</strong></div>
+        {% if cards.mukululo.cash_used %}<div class="stat-sub d-flex justify-content-between mt-1"><span>Used before banking</span><strong class="num">{{ cards.mukululo.cash_used | ugx }}</strong></div>{% endif %}
         <div class="stat-sub d-flex justify-content-between mt-1"><span>Awaiting</span><strong class="num {{ 'text-danger' if cards.mukululo.awaiting > 0 else 'text-success' }}">{{ cards.mukululo.awaiting | ugx }}</strong></div>
         {% if mukululo_fund %}
         <div class="stat-sub d-flex justify-content-between mt-2 pt-2 border-top"><span>Used (all time)</span><strong class="num">{{ mukululo_fund.used | ugx }}</strong></div>
