@@ -53,7 +53,7 @@ ENTITY_ENTRY = "HistoricalBookEntry"
 ENTITY_ALIAS = "HistoricalBookAlias"
 
 REQUIRED_COLUMNS = ("source_page", "collection_date", "collection_type", "book_name", "amount")
-OPTIONAL_COLUMNS = ("source_row", "reported_date", "note")
+OPTIONAL_COLUMNS = ("source_row", "reported_date", "note", "raw_line", "raw_date", "review_note")
 ALL_COLUMNS = REQUIRED_COLUMNS + OPTIONAL_COLUMNS
 MAX_IMPORT_ROWS = 5000
 MIN_DATE = date(2000, 1, 1)
@@ -219,6 +219,12 @@ def validate_row(raw: dict, today: date = None):
         errors.append("note is too long (max 500)")
     clean["note"] = note or None
 
+    for key, limit in (("raw_line", 500), ("raw_date", 60), ("review_note", 500)):
+        text = _s(raw.get(key))
+        if len(text) > limit:
+            errors.append(f"{key} is too long (max {limit})")
+        clean[key] = text or None
+
     if errors:
         return None, errors
     return clean, None
@@ -353,6 +359,7 @@ def _new_entry(batch, clean, sfp, rfp, user):
         collection_date=clean["collection_date"], collection_type=clean["collection_type"],
         book_name=clean["book_name"], book_name_normalized=normalize_book_name(clean["book_name"]),
         amount=clean["amount"], reported_date=clean["reported_date"], note=clean["note"],
+        raw_line=clean.get("raw_line"), raw_date=clean.get("raw_date"), review_note=clean.get("review_note"),
         source_fingerprint=sfp, row_fingerprint=rfp, created_by_id=user.id,
     )
     db.session.add(entry)
@@ -425,6 +432,9 @@ def update_entry(entry, raw: dict, user, today: date = None):
     entry.collection_date, entry.collection_type = clean["collection_date"], clean["collection_type"]
     entry.book_name, entry.book_name_normalized = clean["book_name"], norm
     entry.amount, entry.reported_date, entry.note = clean["amount"], clean["reported_date"], clean["note"]
+    if "raw_line" in raw:
+        entry.raw_line, entry.raw_date, entry.review_note = (clean.get("raw_line"), clean.get("raw_date"),
+                                                              clean.get("review_note"))
     entry.source_fingerprint = sfp
     entry.row_fingerprint = row_fingerprint(clean["collection_date"], clean["collection_type"], norm, clean["amount"])
     entry.duplicate_reviewed = False

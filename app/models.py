@@ -537,6 +537,11 @@ class HistoricalBookEntry(db.Model):
     reported_date = db.Column(db.Date, nullable=True)                  # only when genuinely known
     note = db.Column(db.String(500), nullable=True)
 
+    # Source detail kept exactly as transcribed (all optional, display/audit only).
+    raw_line = db.Column(db.String(500), nullable=True)               # the original book line
+    raw_date = db.Column(db.String(60), nullable=True)                # the date text as written in the book
+    review_note = db.Column(db.String(500), nullable=True)            # transcription review flag(s), never shown on AGM statements
+
     # Identity match - explicit Admin action only.
     contributor_id = db.Column(db.Integer, db.ForeignKey("contributors.id"), nullable=True, index=True)
     match_source = db.Column(db.String(20), nullable=True)            # "MANUAL" | "ALIAS" when matched

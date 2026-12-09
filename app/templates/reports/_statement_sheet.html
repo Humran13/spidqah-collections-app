@@ -35,10 +35,10 @@
     <tbody>
       {% for l in stmt.lines %}
       <tr>
-        <td>{{ l.date.strftime('%d %b %Y') }}</td>
+        <td>{{ l.date.strftime('%d %b %Y') }}{% if l.book_name %}<small class="st-bookname">{{ l.book_name }}</small>{% endif %}</td>
         <td class="num">{{ l.amount | ugx }}</td>
         <td>{{ l.entered_on.strftime('%d %b %Y') if l.entered_on else '—' }}</td>
-        <td class="src st-col-source">{{ l.source }}{% if l.reference %}<small>{{ l.reference }}</small>{% endif %}</td>
+        <td class="src st-col-source">{{ l.source }}{% if l.book_name %}<small>Book name: {{ l.book_name }}</small>{% endif %}{% if l.reference %}<small>{{ l.reference }}</small>{% endif %}</td>
         <td>{{ l.note or '—' }}</td>
       </tr>
       {% endfor %}
@@ -48,6 +48,14 @@
   <div class="st-empty">No Mukululo contributions recorded in this period.</div>
   {% endif %}
 
+  {% if stmt.lines %}
+  <table class="st-table st-subtotals" aria-label="Subtotals">
+    <tbody>
+      <tr><td>Historical book contributions ({{ stmt.historical_count }})</td><td class="num">{{ stmt.historical_total | ugx }}</td></tr>
+      <tr><td>Live entries ({{ stmt.live_count }})</td><td class="num">{{ stmt.live_total | ugx }}</td></tr>
+    </tbody>
+  </table>
+  {% endif %}
   <div class="st-total"><span>TOTAL MUKULULO</span><span class="num">{{ stmt.total | ugx }}</span></div>
   <div class="st-foot"><span>Generated {{ generated }}</span><span>{{ statement_title }}</span></div>
 </section>

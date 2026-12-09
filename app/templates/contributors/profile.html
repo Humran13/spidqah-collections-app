@@ -53,11 +53,15 @@
 </div>
 
 <div class="profile-summary">
-  <div class="card stat-card">
+  <div class="card stat-card" id="mukululo-summary">
     <div class="card-body">
       <div class="stat-label">Mukululo {{ year }}</div>
-      <div class="stat-value">{{ statement_total | ugx }}</div>
-      <div class="stat-sub">{{ statement_count }} contribution{{ '' if statement_count == 1 else 's' }}</div>
+      <div class="stat-value" id="mukululo-total">{{ statement_total | ugx }}</div>
+      <div class="stat-sub">{{ statement_count }} contribution{{ '' if statement_count == 1 else 's' }}{% if stmt.first_date %} &middot; first {{ stmt.first_date.strftime('%d %b %Y') }} &middot; latest {{ stmt.latest_date.strftime('%d %b %Y') }}{% endif %}</div>
+      <div class="d-flex flex-wrap gap-3 small mt-2">
+        <span>Historical book contributions: <strong class="num" id="mukululo-historical">{{ stmt.historical_total | ugx }}</strong></span>
+        <span>Live: <strong class="num" id="mukululo-live">{{ stmt.live_total | ugx }}</strong></span>
+      </div>
     </div>
   </div>
   <div class="card stat-card">
@@ -81,25 +85,64 @@
   </div>
 </div>
 
-{% if book_lines %}
-<div class="card mb-3">
-  <div class="card-header">Historical book contributions <span class="text-muted fw-normal small">&middot; {{ book_lines | length }}</span></div>
-  <div class="table-responsive">
-    <table class="table mb-0">
-      <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Reported</th><th class="d-none d-md-table-cell">Reference</th></tr></thead>
+{% if role == 'ADMIN' and pending_book_rows %}
+<div class="alert alert-warning small" id="pending-book-note"><i class="bi bi-hourglass-split"></i> {{ pending_book_rows }} attributed book contribution{{ '' if pending_book_rows == 1 else 's' }} {{ 'is' if pending_book_rows == 1 else 'are' }} awaiting migration finalization and {{ 'is' if pending_book_rows == 1 else 'are' }} not in the totals yet.</div>
+{% endif %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2" id="mukululo-history-head">
+  <h2 class="section-title m-0">Mukululo contribution history</h2>
+  <div class="segmented" aria-label="Show">
+    <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year, type=type_filter or None) }}" class="{{ 'active' if not src }}">All</a>
+    <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year, type=type_filter or None, src='historical') }}" class="{{ 'active' if src == 'historical' }}">Historical</a>
+    <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year, type=type_filter or None, src='live') }}" class="{{ 'active' if src == 'live' }}">Live</a>
+  </div>
+</div>
+<div class="card mb-3" id="mukululo-history">
+  <div class="d-none d-md-block table-responsive">
+    <table class="table mb-0 align-middle">
+      <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Book name / reference</th><th>Source</th><th>Reported</th></tr></thead>
       <tbody>
-        {% for l in book_lines %}
-        <tr><td class="text-nowrap">{{ l.date.strftime('%d %b %Y') }}</td><td class="text-end">{{ l.amount | ugx }}</td>
-            <td class="text-nowrap">{{ l.entered_on.strftime('%d %b %Y') if l.entered_on else '—' }}</td><td class="text-muted small d-none d-md-table-cell">{{ l.reference }}</td></tr>
+        {% for l in history_lines %}
+        <tr><td class="text-nowrap">{{ l.date.strftime('%d %b %Y') }}</td><td class="text-end text-nowrap">{{ l.amount | ugx }}</td>
+            <td>{% if l.book_name %}<strong>{{ l.book_name }}</strong>{% else %}<span class="text-muted">{{ l.note or '—' }}</span>{% endif %}{% if l.reference %}<div class="text-muted small">{{ l.reference }}</div>{% endif %}</td>
+            <td><span class="badge {{ 'badge-soft-warn' if l.book_name else 'badge-soft-ok' }}">{{ l.source }}</span></td>
+            <td class="text-nowrap text-muted small">{{ l.entered_on.strftime('%d %b %Y') if l.entered_on else '—' }}</td></tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-4">No Mukululo contributions for {{ year }}.</td></tr>
         {% endfor %}
       </tbody>
     </table>
+  </div>
+  <div class="d-md-none">
+    {% for l in history_lines %}
+    <div class="p-3 border-bottom">
+      <div class="d-flex justify-content-between gap-2"><strong>{{ l.date.strftime('%d %b %Y') }}</strong><strong class="num">{{ l.amount | ugx }}</strong></div>
+      <div class="small">{% if l.book_name %}{{ l.book_name }}{% else %}<span class="text-muted">{{ l.note or '' }}</span>{% endif %}</div>
+      <div class="small text-muted"><span class="badge {{ 'badge-soft-warn' if l.book_name else 'badge-soft-ok' }}">{{ l.source }}</span>{% if l.reference %} {{ l.reference }}{% endif %}</div>
+    </div>
+    {% else %}<div class="p-4 text-center text-muted">No Mukululo contributions for {{ year }}.</div>{% endfor %}
+  </div>
+</div>
+
+{% if role == 'ADMIN' and book_names %}
+<div class="card mb-3" id="historical-book-names">
+  <div class="card-header">Historical book names <span class="text-muted fw-normal small">&middot; {{ book_names | length }}</span></div>
+  <div class="card-body py-2">
+    <ul class="list-unstyled mb-0">
+      {% for n in book_names %}
+      <li class="d-flex flex-wrap justify-content-between gap-2 py-1 border-bottom">
+        <strong>{{ n.name }}{% if n.pending %} <span class="badge badge-soft-warn">awaiting finalization</span>{% endif %}</strong>
+        <span class="small text-muted">{{ n.rows }} entr{{ 'y' if n.rows == 1 else 'ies' }} &middot; {{ n.amount | ugx }} &middot; {{ n.first.strftime('%d %b %Y') }}{% if n.first != n.last %} &ndash; {{ n.last.strftime('%d %b %Y') }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="form-text">Old book spellings attributed to this contributor. Attribution only - no amount is changed.</div>
   </div>
 </div>
 {% endif %}
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-  <h2 class="section-title m-0">History</h2>
+  <h2 class="section-title m-0">Entry ledger</h2>
   <div class="segmented">
     <a href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year) }}" class="{{ 'active' if not type_filter }}">All</a>
     {% for ct in ['MUKULULO', 'FRIDAY', 'SUNDAY'] %}

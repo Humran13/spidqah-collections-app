@@ -45,6 +45,11 @@ class Config:
         os.environ.get("DEFAULT_GO_LIVE_DATE", "2026-09-18")
     )
 
+    # The temporary one-time Mukululo book-migration screen. Set to 0 once the
+    # migration is finalized to switch the screen off; contributor reports and
+    # all migrated data are independent of it.
+    MUKULULO_MIGRATION_ENABLED = _bool(os.environ.get("MUKULULO_MIGRATION_ENABLED"), True)
+
     RATELIMIT_ENABLED = _bool(os.environ.get("RATELIMIT_ENABLED"), True)
     RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI", "memory://")
 

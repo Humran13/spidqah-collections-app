@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Reassign book name{% endblock %}
+{% block content %}
+{% call page_head('Reassign a book name', 'Choose the contributor these rows should move to. You will see a preview before anything changes.') %}{% endcall %}
+<div class="card mb-3"><div class="card-body">
+  <div class="small text-muted">Book name</div><div class="fs-5 fw-bold">{{ name }}</div>
+  <div class="small text-muted mt-2">Currently attributed to</div><div class="fw-bold">{{ plan.source.name }}</div>
+  <div class="small text-muted mt-2">{{ plan.rows }} entries &middot; {{ plan.amount | ugx }}</div>
+</div></div>
+<form method="get" class="d-flex gap-2 mb-2">
+  <input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="from_id" value="{{ from_id }}">
+  <input class="form-control" name="cq" value="{{ cq }}" placeholder="Search contributors" aria-label="Search contributors">
+  <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search"></i></button>
+</form>
+<form method="post" action="{{ url_for('mukululo_migration.change_preview') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="reassign"><input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="from_id" value="{{ from_id }}">
+  <div class="list-group mb-3" style="max-height:55vh;overflow:auto">
+    {% for c in contributors %}
+    <label class="list-group-item d-flex gap-2 align-items-center">
+      <input class="form-check-input mt-0" type="radio" name="to_id" value="{{ c.id }}" required style="width:1.3rem;height:1.3rem;flex:none">
+      <span><span class="fw-semibold">{{ c.name }}</span> <span class="small text-muted">#{{ c.id }}{% if c.phone %} &middot; {{ c.phone }}{% endif %}</span></span>
+    </label>
+    {% else %}<div class="list-group-item text-muted">No contributors match.</div>{% endfor %}
+    {% if total_contributors > contributors | length %}<div class="list-group-item small text-muted">Showing {{ contributors | length }} of {{ total_contributors }} - search to narrow.</div>{% endif %}
+  </div>
+  <button class="btn btn-success btn-lg" type="submit">Preview reassignment</button>
+  <a class="btn btn-outline-secondary btn-lg" href="{{ url_for('mukululo_migration.assigned') }}">Cancel</a>
+</form>
+{% endblock %}

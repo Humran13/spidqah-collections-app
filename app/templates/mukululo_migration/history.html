@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Migration history{% endblock %}
+{% block content %}
+{% call page_head('Migration history', 'Every spelling-level decision: who, when, from, to. The full per-row trail is in the Audit Log.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
+{% endcall %}
+<div class="card">
+  {% for e in events %}
+  <div class="p-3 border-bottom">
+    <div class="d-flex flex-wrap justify-content-between gap-1">
+      <div><span class="badge {{ {'ASSIGN': 'badge-soft-ok', 'REASSIGN': 'badge-soft-warn', 'UNASSIGN': 'badge-soft-bad', 'FINALIZE': 'badge-soft-ok'}.get(e.after.get('event'), 'badge-soft-muted') }}">{{ e.after.get('event', e.action) }}</span>
+        <strong>{{ e.after.get('book_name', '') }}</strong></div>
+      <div class="small text-muted">{{ e.when | localtime }} &middot; {{ e.user }}</div>
+    </div>
+    <div class="small text-muted">
+      {% if e.after.get('event') == 'FINALIZE' %}{{ e.after.get('names') }} names &middot; {{ e.after.get('rows') }} rows &middot; UGX {{ '{:,}'.format(e.after.get('attributed') or 0) }} attributed
+      {% else %}
+      {% if e.before %}from <strong class="text-body">{{ e.before.get('contributor') }}</strong>{% endif %}
+      {% if e.after.get('contributor') %} to <strong class="text-body">{{ e.after.get('contributor') }}</strong>{% endif %}
+      &middot; {{ e.after.get('rows') }} rows &middot; UGX {{ '{:,}'.format(e.after.get('amount') or 0) }}{% endif %}
+    </div>
+  </div>
+  {% else %}<div class="p-4 text-center text-muted">No decisions recorded yet.</div>{% endfor %}
+</div>
+{% endblock %}

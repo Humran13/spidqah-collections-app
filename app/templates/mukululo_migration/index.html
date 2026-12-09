@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Mukululo Book Migration{% endblock %}
+{% block head %}
+<style>
+  .mig-progress { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
+  .mig-big { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+  .mig-selected { position: sticky; top: 0; z-index: 20; border-radius: .6rem; padding: .6rem .9rem; margin-bottom: .75rem;
+                  background: var(--sp-surface, #fff); border: 2px dashed #b9c4be; }
+  .mig-selected.has { background: #e8f5ee; border: 2px solid #1c7c4f; }
+  .mig-selected .nm { font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+  .mig-pick { max-height: 62vh; overflow: auto; }
+  .mig-pick .list-group-item { display: block; }
+  .mig-row { display: flex; gap: .65rem; align-items: flex-start; padding: .6rem .75rem; border-bottom: 1px solid #e6ebe8; min-height: 3.4rem; }
+  .mig-row label.mig-body { display: block; flex: 1 1 auto; min-width: 0; cursor: pointer; margin: 0; padding: .15rem 0; }
+  .mig-row .mig-name { font-weight: 600; overflow-wrap: anywhere; }
+  .mig-row .form-check-input { width: 1.6rem; height: 1.6rem; margin-top: .1rem; flex: none; }
+  .mig-detail { background: #f6f8f7; padding: .5rem .75rem .75rem 2.6rem; border-bottom: 1px solid #e6ebe8; }
+  .mig-line { display: grid; grid-template-columns: 7.2rem 6rem 1fr; gap: .4rem .75rem; padding: .35rem 0; border-bottom: 1px dotted #d5dcd8; font-size: .85rem; }
+  .mig-line:last-child { border-bottom: 0; }
+  .mig-actionbar { position: sticky; bottom: 0; z-index: 20; background: #fff; border-top: 1px solid #cfd8d3; padding: .6rem .75rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  @media (max-width: 575.98px) { .mig-line { grid-template-columns: 1fr 1fr; } .mig-line .full { grid-column: 1 / -1; } .mig-pick { max-height: 40vh; } }
+</style>
+{% endblock %}
+{% block content %}
+{% call page_head('Mukululo Book Migration', 'One-time matching of old Mukululo book names to existing contributors. Attribution only - no total changes.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.assigned') }}"><i class="bi bi-list-check"></i> Assigned names</a>
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.history') }}"><i class="bi bi-clock-history"></i> History</a>
+  {% if not finalized %}<a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.import_book') }}"><i class="bi bi-upload"></i> Import book data</a>{% endif %}
+  <a class="btn btn-success" href="{{ url_for('mukululo_migration.finalize') }}"><i class="bi bi-check2-circle"></i> {{ 'Verification' if finalized else 'Verify &amp; finalize' | safe }}</a>
+{% endcall %}
+
+{% if finalized %}
+<div class="alert alert-success"><i class="bi bi-lock"></i> The migration is <strong>finalized</strong> and read-only. Contributor reports keep working.</div>
+{% endif %}
+
+<div class="mig-progress mb-3" id="progress">
+  <div class="card"><div class="card-body py-2"><div class="stat-label">Unmatched Mukululo names</div><div class="mig-big" id="unmatched-names">{{ progress.names_unmatched }}</div>
+    <div class="small text-muted">{{ progress.names_unmatched }} remaining of {{ progress.names_total }}</div></div></div>
+  <div class="card"><div class="card-body py-2"><div class="stat-label">Names matched</div><div class="fs-4 fw-bold">{{ progress.names_matched }}</div>
+    <div class="small text-muted">of {{ progress.names_total }} raw names</div></div></div>
+  <div class="card"><div class="card-body py-2"><div class="stat-label">Rows matched</div><div class="fs-4 fw-bold">{{ progress.rows_matched }}</div>
+    <div class="small text-muted">{{ progress.rows_unmatched }} remaining</div></div></div>
+  <div class="card"><div class="card-body py-2"><div class="stat-label">Amount attributed</div><div class="fs-5 fw-bold num">{{ progress.amount_attributed | ugx }}</div>
+    <div class="small text-muted">{{ progress.amount_unmatched | ugx }} remaining</div></div></div>
+</div>
+
+<div class="mig-selected {{ 'has' if selected }}" id="selected-bar">
+  {% if selected %}
+    <div class="small text-muted">Selected contributor</div>
+    <div class="nm" id="selected-name">{{ selected.name }}</div>
+    <div class="small text-muted">#{{ selected.id }}{% if selected.phone %} &middot; {{ selected.phone }}{% endif %}
+      {% if selected_stats %} &middot; already attributed: {{ selected_stats[2] }} name{{ '' if selected_stats[2] == 1 else 's' }}, {{ selected_stats[0] }} rows, {{ selected_stats[1] | ugx }}{% endif %}</div>
+  {% else %}
+    <div class="fw-semibold" id="selected-name">Select a system contributor first</div>
+    <div class="small text-muted">Pick the person below, then tick the book names that belong to them.</div>
+  {% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-lg-4">
+    <div class="card">
+      <div class="card-header">System contributor <span class="text-muted fw-normal small">&middot; {{ total_contributors }}</span></div>
+      <div class="card-body pb-2">
+        <form method="get" action="{{ url_for('mukululo_migration.index') }}" class="d-flex gap-2">
+          {% for k in ['c', 'f', 'q', 'sort', 'dir'] %}{% if a[k] not in (None, '') %}<input type="hidden" name="{{ k }}" value="{{ a[k] }}">{% endif %}{% endfor %}
+          <input class="form-control" name="cq" value="{{ a.cq }}" placeholder="Search contributors" aria-label="Search contributors" id="cq">
+          <button class="btn btn-outline-secondary" type="submit" aria-label="Search"><i class="bi bi-search"></i></button>
+        </form>
+      </div>
+      <div class="list-group list-group-flush mig-pick" id="contributor-list">
+        {% for c in shown %}
+        {% set st = attributed.get(c.id) %}
+        <a class="list-group-item list-group-item-action {{ 'active' if selected and selected.id == c.id }}" href="{{ link(c=c.id) }}" data-contributor="{{ c.id }}">
+          <div class="fw-semibold">{{ c.name }}</div>
+          <div class="small {{ '' if selected and selected.id == c.id else 'text-muted' }}">#{{ c.id }}{% if c.phone %} &middot; {{ c.phone }}{% endif %}{% if st %} &middot; {{ st[0] }} book rows &middot; {{ st[1] | ugx }}{% endif %}</div>
+        </a>
+        {% else %}
+        <div class="list-group-item text-muted">No contributors match.</div>
+        {% endfor %}
+        {% if total_contributors > shown | length %}<div class="list-group-item small text-muted">Showing {{ shown | length }} of {{ total_contributors }} - search to narrow.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-8">
+    <div class="card">
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Mukululo book names <span class="text-muted fw-normal small">&middot; {{ total }}</span></span>
+        <div class="segmented" role="tablist">
+          <a href="{{ link(f='unmatched', page=1) }}" class="{{ 'active' if a.f == 'unmatched' }}">Unmatched</a>
+          <a href="{{ link(f='matched', page=1) }}" class="{{ 'active' if a.f == 'matched' }}">Matched</a>
+          <a href="{{ link(f='all', page=1) }}" class="{{ 'active' if a.f == 'all' }}">All</a>
+        </div>
+      </div>
+      <div class="card-body py-2 border-bottom">
+        <form method="get" action="{{ url_for('mukululo_migration.index') }}" class="row g-2 align-items-center">
+          {% for k in ['c', 'cq', 'f'] %}{% if a[k] not in (None, '') %}<input type="hidden" name="{{ k }}" value="{{ a[k] }}">{% endif %}{% endfor %}
+          <div class="col-12 col-sm"><input class="form-control" name="q" value="{{ a.q }}" placeholder="Search book names" aria-label="Search book names" id="q"></div>
+          <div class="col-7 col-sm-auto">
+            <select class="form-select" name="sort" aria-label="Sort by" onchange="this.form.submit()">
+              {% for key, label in [('name', 'Book name A-Z'), ('amount', 'Total amount'), ('rows', 'Number of entries'), ('first', 'First date'), ('last', 'Latest date')] %}
+              <option value="{{ key }}" {{ 'selected' if a.sort == key }}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-5 col-sm-auto">
+            <select class="form-select" name="dir" aria-label="Order" onchange="this.form.submit()">
+              <option value="asc" {{ 'selected' if a.dir == 'asc' }}>Ascending</option><option value="desc" {{ 'selected' if a.dir == 'desc' }}>Descending</option>
+            </select>
+          </div>
+          <div class="col-12 col-sm-auto"><button class="btn btn-outline-secondary w-100" type="submit"><i class="bi bi-search"></i> Search</button></div>
+        </form>
+      </div>
+
+      <form method="post" action="{{ url_for('mukululo_migration.assign_preview') }}" id="assign-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for k in ['c', 'cq', 'f', 'q', 'sort', 'dir', 'page'] %}{% if a[k] not in (None, '') %}<input type="hidden" name="{{ k }}" value="{{ a[k] }}">{% endif %}{% endfor %}
+        <div id="names">
+        {% for g in groups %}
+        <div class="mig-row" data-name-row>
+          {% if g.unmatched_rows and not finalized %}
+          <input class="form-check-input mig-check" type="checkbox" name="names" value="{{ g.name }}" id="n{{ loop.index }}"
+                 data-rows="{{ g.unmatched_rows }}" data-amount="{{ g.unmatched_amount }}" aria-label="Select {{ g.name }}" {{ '' if selected else 'disabled' }}>
+          {% else %}<span class="text-success" style="width:1.4rem" aria-hidden="true"><i class="bi bi-check2-circle"></i></span>{% endif %}
+          <label class="mig-body" {% if g.unmatched_rows and not finalized %}for="n{{ loop.index }}"{% endif %}>
+            <span class="mig-name d-block">{{ g.name }}</span>
+            <span class="small text-muted d-block">{{ g.rows }} entr{{ 'y' if g.rows == 1 else 'ies' }} &middot; {{ g.amount | ugx }} &middot;
+              {{ g.first.strftime('%d %b %Y') }}{% if g.first != g.last %} &ndash; {{ g.last.strftime('%d %b %Y') }}{% endif %}</span>
+            {% if g.flagged %}<span class="badge badge-soft-warn">{{ g.flagged }} flagged for review</span>{% endif %}
+            {% if g.matched_rows %}
+              {% for cid, cname, n, amt in holders.get(g.name, []) %}
+              <span class="badge badge-soft-ok">{{ cname }} &middot; {{ n }} rows</span>
+              {% endfor %}
+              {% if g.unmatched_rows %}<span class="badge badge-soft-bad">{{ g.unmatched_rows }} rows unmatched</span>{% endif %}
+            {% endif %}
+          </label>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-detail="{{ g.name }}" aria-expanded="false">Details</button>
+        </div>
+        <div class="mig-detail d-none" data-detail-for="{{ g.name }}"></div>
+        {% else %}
+        <div class="p-4 text-center text-muted" id="no-names">
+          {% if a.f == 'unmatched' and not a.q and progress.names_total %}<i class="bi bi-check2-circle text-success fs-3"></i><br><strong>Unmatched Mukululo names: 0</strong><br>Every book name is assigned. Open Verify &amp; finalize.
+          {% elif not progress.names_total %}No Mukululo book entries yet. Use <strong>Import book data</strong>.
+          {% else %}No book names match this view.{% endif %}
+        </div>
+        {% endfor %}
+        </div>
+        {% if not finalized %}
+        <div class="mig-actionbar">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="select-all">Select all shown</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="select-none">Clear</button>
+          <span class="small flex-grow-1" id="selection-summary">0 selected</span>
+          <button class="btn btn-success" type="submit" id="assign-btn" disabled><i class="bi bi-person-check"></i> Assign Selected Names</button>
+        </div>
+        {% endif %}
+      </form>
+      {% if pages > 1 %}
+      <div class="card-footer d-flex justify-content-between align-items-center">
+        <a class="btn btn-sm btn-outline-secondary {{ 'disabled' if page <= 1 }}" href="{{ link(page=page - 1) }}">Previous</a>
+        <span class="small text-muted">Page {{ page }} of {{ pages }}</span>
+        <a class="btn btn-sm btn-outline-secondary {{ 'disabled' if page >= pages }}" href="{{ link(page=page + 1) }}">Next</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var hasContributor = {{ 'true' if selected else 'false' }};
+  var checks = function () { return Array.prototype.slice.call(document.querySelectorAll('.mig-check')); };
+  var btn = document.getElementById('assign-btn'), sum = document.getElementById('selection-summary');
+  function refresh() {
+    var on = checks().filter(function (c) { return c.checked; });
+    var rows = on.reduce(function (s, c) { return s + parseInt(c.dataset.rows, 10); }, 0);
+    var amt = on.reduce(function (s, c) { return s + parseInt(c.dataset.amount, 10); }, 0);
+    if (sum) sum.textContent = on.length + ' selected' + (on.length ? ' · ' + rows + ' entries · UGX ' + amt.toLocaleString('en-US') : '') +
+      (hasContributor ? '' : ' · choose a contributor first');
+    if (btn) btn.disabled = !(hasContributor && on.length);
+  }
+  document.addEventListener('change', function (e) { if (e.target.classList && e.target.classList.contains('mig-check')) refresh(); });
+  var all = document.getElementById('select-all'), none = document.getElementById('select-none');
+  if (all) all.addEventListener('click', function () { checks().forEach(function (c) { if (!c.disabled) c.checked = true; }); refresh(); });
+  if (none) none.addEventListener('click', function () { checks().forEach(function (c) { c.checked = false; }); refresh(); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-detail]'); if (!b) return;
+    var name = b.dataset.detail, box = null;
+    document.querySelectorAll('[data-detail-for]').forEach(function (d) { if (d.dataset.detailFor === name) box = d; });
+    if (!box) return;
+    if (!box.classList.contains('d-none')) { box.classList.add('d-none'); b.setAttribute('aria-expanded', 'false'); b.textContent = 'Details'; return; }
+    box.classList.remove('d-none'); b.setAttribute('aria-expanded', 'true'); b.textContent = 'Hide';
+    if (!box.dataset.loaded) {
+      box.textContent = 'Loading…';
+      fetch({{ url_for('mukululo_migration.name_detail') | tojson }} + '?name=' + encodeURIComponent(name), {credentials: 'same-origin'})
+        .then(function (r) { return r.text(); }).then(function (h) { box.innerHTML = h; box.dataset.loaded = '1'; })
+        .catch(function () { box.textContent = 'Could not load the contributions.'; });
+    }
+  });
+  refresh();
+})();
+</script>
+{% endblock %}

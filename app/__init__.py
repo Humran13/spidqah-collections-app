@@ -33,6 +33,7 @@ def create_app(config_name=None):
     from app.blueprints.pwa.routes import pwa_bp
     from app.blueprints.historical.routes import historical_bp
     from app.blueprints.mukululo.routes import mukululo_bp
+    from app.blueprints.mukululo_migration.routes import migration_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(pwa_bp)
@@ -44,6 +45,7 @@ def create_app(config_name=None):
     app.register_blueprint(admin_bp)
     app.register_blueprint(historical_bp)
     app.register_blueprint(mukululo_bp)
+    app.register_blueprint(migration_bp)   # temporary one-time Mukululo migration screen (switchable)
 
     from flask_login import current_user
 

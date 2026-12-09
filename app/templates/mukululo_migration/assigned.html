@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Assigned book names{% endblock %}
+{% block content %}
+{% call page_head('Assigned book names', 'Inspect, unassign or reassign. Each change is previewed and audited; accounting totals never change.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
+{% endcall %}
+{% if finalized %}<div class="alert alert-success small">The migration is finalized - this list is read-only.</div>{% endif %}
+<form method="get" class="d-flex gap-2 mb-3">
+  {% if cid %}<input type="hidden" name="c" value="{{ cid }}">{% endif %}
+  <input class="form-control" name="q" value="{{ q }}" placeholder="Search book name or contributor" aria-label="Search">
+  <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search"></i></button>
+</form>
+<div class="card">
+  <div class="card-header">{{ groups | length }} assigned book name{{ '' if groups | length == 1 else 's' }}</div>
+  {% for g in groups %}
+  <div class="mig-assigned p-3 border-bottom">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+      <div class="min-w-0">
+        <div class="fw-bold" style="overflow-wrap:anywhere">{{ g.name }}</div>
+        <div class="text-muted small">&rarr; <strong class="text-body">{{ g.contributor }}</strong></div>
+        <div class="small text-muted">{{ g.rows }} entr{{ 'y' if g.rows == 1 else 'ies' }} &middot; {{ g.amount | ugx }} &middot; {{ g.first.strftime('%d %b %Y') }}{% if g.first != g.last %} &ndash; {{ g.last.strftime('%d %b %Y') }}{% endif %}
+          {% if g.matched_at %}&middot; matched {{ g.matched_at | localtime('%d %b %Y %H:%M') }}{% endif %}</div>
+      </div>
+      {% if not finalized and not g.locked_rows %}
+      <div class="d-flex gap-2 align-items-start">
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('mukululo_migration.change_form', name=g.name, from_id=g.contributor_id) }}">Reassign</a>
+        <form method="post" action="{{ url_for('mukululo_migration.change_preview') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="unassign"><input type="hidden" name="name" value="{{ g.name }}"><input type="hidden" name="from_id" value="{{ g.contributor_id }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Unassign</button>
+        </form>
+      </div>
+      {% elif g.locked_rows %}<span class="badge badge-soft-muted">finalized batch</span>{% endif %}
+    </div>
+  </div>
+  {% else %}<div class="p-4 text-center text-muted">Nothing is assigned yet.</div>{% endfor %}
+</div>
+{% endblock %}

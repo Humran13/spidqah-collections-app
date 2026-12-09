@@ -1,0 +1,14 @@
+{# Fragment: every contribution under one exact raw book spelling. Read-only. #}
+<div class="small fw-semibold mb-1">{{ entries | length }} contribution{{ '' if entries | length == 1 else 's' }} under &ldquo;{{ name }}&rdquo; &middot; {{ entries | sum(attribute='amount') | ugx }}</div>
+{% for e in entries %}
+<div class="mig-line">
+  <div><strong>{{ e.collection_date.strftime('%d %b %Y') }}</strong>{% if e.reported_date %}<div class="text-muted">reported {{ e.reported_date.strftime('%d %b %Y') }}</div>{% endif %}</div>
+  <div class="num fw-semibold">{{ e.amount | ugx }}</div>
+  <div class="full">
+    <div>Book name: <strong>{{ e.book_name }}</strong>{% if e.raw_line %} &middot; line: <span class="text-muted">{{ e.raw_line }}</span>{% endif %}</div>
+    <div class="text-muted">{{ e.source_page }}{% if e.source_row %} &middot; row {{ e.source_row }}{% endif %} &middot; batch: {{ e.batch.name }}{% if e.raw_date %} &middot; written date: {{ e.raw_date }}{% endif %}</div>
+    {% if e.review_note %}<div><span class="badge badge-soft-warn">Review</span> <span class="text-muted">{{ e.review_note }}</span></div>{% endif %}
+    {% if e.contributor %}<div><span class="badge badge-soft-ok">Assigned to {{ e.contributor.name }}</span></div>{% else %}<div><span class="badge badge-soft-muted">Unmatched</span></div>{% endif %}
+  </div>
+</div>
+{% else %}<div class="text-muted small">No contributions.</div>{% endfor %}

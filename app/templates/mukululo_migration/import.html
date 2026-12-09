@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Import Mukululo book data{% endblock %}
+{% block content %}
+{% call page_head('Import Mukululo book data', 'Reads the reviewed workbook\'s "Book Entries" sheet. Mukululo rows only. Contributors are never created or matched.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
+{% endcall %}
+{% if not data %}
+<div class="card"><div class="card-body">
+  <form method="post" enctype="multipart/form-data" class="d-flex flex-column gap-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div><label class="form-label" for="file">Reviewed book workbook (.xlsx)</label><input class="form-control form-control-lg" type="file" id="file" name="file" accept=".xlsx" required></div>
+    <div class="small text-muted">You will see exactly what will be imported before anything is saved. Re-importing the same workbook adds nothing twice.</div>
+    <button class="btn btn-success btn-lg" type="submit">Preview import</button>
+  </form>
+</div></div>
+{% else %}
+<div class="card mb-3" id="import-preview"><div class="card-body">
+  <div class="small text-muted">File</div><div class="fw-bold mb-2">{{ filename }}</div>
+  <dl class="row small mb-2">
+    <dt class="col-5 col-md-3">Sheet used</dt><dd class="col-7 col-md-9">Book Entries <span class="text-muted">(of {{ data.sheets | join(', ') }})</span></dd>
+    <dt class="col-5 col-md-3">Columns used</dt><dd class="col-7 col-md-9">{% for k, h in data.columns_used.items() %}{{ h }}{{ ', ' if not loop.last }}{% endfor %}</dd>
+    <dt class="col-5 col-md-3">Rows in sheet</dt><dd class="col-7 col-md-9">{{ data.rows_in_sheet }} &middot; ignored (not Mukululo): {% for t, n in data.other_type_rows.items() %}{{ t }} {{ n }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}</dd>
+  </dl>
+  <div class="row g-3 text-center">
+    <div class="col-6 col-md-3"><div class="fs-3 fw-bold">{{ summary.names }}</div><div class="small text-muted">raw Mukululo names</div></div>
+    <div class="col-6 col-md-3"><div class="fs-3 fw-bold">{{ summary.new }}</div><div class="small text-muted">new rows to import</div></div>
+    <div class="col-6 col-md-3"><div class="fs-3 fw-bold">{{ summary.skipped }}</div><div class="small text-muted">already present (skipped)</div></div>
+    <div class="col-6 col-md-3"><div class="fs-3 fw-bold">{{ summary.errors }}</div><div class="small text-muted">rows with errors</div></div>
+  </div>
+  {% if summary.excluded %}<div class="alert alert-secondary small mt-3 mb-0">{{ summary.excluded }} row(s) marked <strong>do not import</strong> in the workbook are kept but excluded (never attributed).</div>{% endif %}
+  {% if data.no_amount %}
+  <div class="alert alert-warning small mt-3 mb-0"><strong>{{ data.no_amount | length }} Mukululo row(s) have no readable amount</strong> and cannot be stored (an amount is required, none is invented). Resolve them from the book and add them in Historical Records:
+    <ul class="mb-0">{% for r in data.no_amount %}<li>line {{ r.source_line }} &middot; {{ r.collection_date.strftime('%d %b %Y') }} &middot; {{ r.book_name }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if data.bad_rows %}<div class="alert alert-danger small mt-3 mb-0">{{ data.bad_rows | length }} row(s) unusable: {% for l, why in data.bad_rows %}line {{ l }} ({{ why }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+</div></div>
+<form method="post" action="{{ url_for('mukululo_migration.import_confirm') }}" class="d-flex gap-2 flex-wrap">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <button class="btn btn-success btn-lg" type="submit" {{ 'disabled' if not summary.new and not summary.excluded }}>Import {{ summary.new }} row(s)</button>
+  <a class="btn btn-outline-secondary btn-lg" href="{{ url_for('mukululo_migration.import_book') }}">Cancel</a>
+</form>
+{% endif %}
+{% endblock %}

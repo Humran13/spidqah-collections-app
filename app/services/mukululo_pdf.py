@@ -179,8 +179,10 @@ def _statement_story(stmt, app_name, logo_bytes, st, width, index):
                  Paragraph("Reported / entered on", st["th"]), Paragraph("Source", st["th"]),
                  Paragraph("Note", st["th"])]]
         for line in stmt.lines:
-            source = escape(line.source) + (f"<br/><font size=7.5 color='#5f6b66'>{escape(line.reference)}</font>"
-                                            if line.reference else "")
+            source = escape(line.source)
+            for extra in ((f"Book name: {line.book_name}" if line.book_name else ""), line.reference):
+                if extra:
+                    source += f"<br/><font size=7.5 color='#5f6b66'>{escape(extra)}</font>"
             data.append([Paragraph(_d(line.date), st["cell"]), Paragraph(_fmt(line.amount), st["cell_r"]),
                          Paragraph(_d(line.entered_on), st["cell"]), Paragraph(source, st["cell"]),
                          Paragraph(escape(line.note) if line.note else DASH, st["cell"])])
@@ -196,6 +198,14 @@ def _statement_story(stmt, app_name, logo_bytes, st, width, index):
         story.append(tbl)
         story.append(Spacer(1, 4 * mm))
 
+    if stmt.lines:
+        subs = Table([[Paragraph(f"Historical book contributions ({stmt.historical_count})", st["cell"]),
+                       Paragraph(_fmt(stmt.historical_total), st["cell_r"])],
+                      [Paragraph(f"Live entries ({stmt.live_count})", st["cell"]),
+                       Paragraph(_fmt(stmt.live_total), st["cell_r"])]], colWidths=[width * 0.55, width * 0.45])
+        subs.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
+        story.append(subs)
     total = Table([[Paragraph("TOTAL MUKULULO", st["total"]), Paragraph(_fmt(stmt.total), st["total_r"])]],
                   colWidths=[width * 0.55, width * 0.45])
     total.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 1.2, GREEN), ("LINEBELOW", (0, 0), (-1, 0), 0.6, GREEN),

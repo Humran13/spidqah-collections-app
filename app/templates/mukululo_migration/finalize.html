@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Verify &amp; finalize Mukululo migration{% endblock %}
+{% block content %}
+{% call page_head('Migration verification', 'Check the totals reconcile, then finalize. Finalizing deletes nothing and changes no accounting total.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
+{% endcall %}
+
+{% if v.finalized_at %}
+<div class="alert alert-success" id="finalized-banner"><i class="bi bi-lock"></i> Finalized on {{ v.finalized_at | localtime('%d %b %Y %H:%M') }}. The migration is complete and read-only; historical rows stay attributed and contributor reports include them.</div>
+{% endif %}
+
+<div class="card mb-3"><div class="card-body">
+  <table class="table table-sm mb-0" id="verification">
+    <tbody>
+      <tr><th>Total raw Mukululo names</th><td class="text-end">{{ v.names_total }}</td></tr>
+      <tr><th>Matched names</th><td class="text-end">{{ v.names_matched }}</td></tr>
+      <tr><th>Unmatched names</th><td class="text-end {{ 'text-danger fw-bold' if v.names_unmatched }}" id="v-unmatched-names">{{ v.names_unmatched }}</td></tr>
+      <tr><th>Historical Mukululo contribution rows</th><td class="text-end">{{ v.rows_total }}</td></tr>
+      <tr><th>Matched historical rows</th><td class="text-end">{{ v.rows_matched }}</td></tr>
+      <tr><th>Unmatched historical rows</th><td class="text-end {{ 'text-danger fw-bold' if v.rows_unmatched }}" id="v-unmatched-rows">{{ v.rows_unmatched }}</td></tr>
+      <tr><th>Historical Mukululo amount</th><td class="text-end num">{{ v.amount_total | ugx }}</td></tr>
+      <tr><th>Amount attributed to contributors</th><td class="text-end num">{{ v.amount_attributed | ugx }}</td></tr>
+      <tr><th>Difference</th><td class="text-end num {{ 'text-danger fw-bold' if v.difference }}" id="v-difference">{{ v.difference | ugx }}</td></tr>
+      {% if v.excluded_rows %}<tr><th>Excluded / review-only rows (kept, never attributed)</th><td class="text-end">{{ v.excluded_rows }} &middot; {{ v.excluded_amount | ugx }}</td></tr>{% endif %}
+    </tbody>
+  </table>
+</div></div>
+
+{% for n in v.notes %}<div class="alert alert-secondary small">{{ n }}</div>{% endfor %}
+{% if v.blockers %}
+<div class="alert alert-danger" id="blockers"><strong>Not ready to finalize:</strong><ul class="mb-0">{% for b in v.blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+{% if v.can_finalize %}
+<div class="card border-warning"><div class="card-body">
+  <h2 class="h5">Finalize Mukululo Migration</h2>
+  <p class="small mb-2">This marks the migration complete and read-only and finalizes the book batch(es), so contributor statements start including the attributed historical rows. Every historical record, name, attribution and audit entry is preserved; no contribution amount, date or accounting total changes. Assignments can no longer be edited from this screen afterwards.</p>
+  <form method="post" class="d-flex flex-column gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input class="form-control" name="note" maxlength="300" placeholder="Note (optional)" aria-label="Note">
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="confirm" value="y" id="confirm" required>
+      <label class="form-check-label" for="confirm">I have checked the totals above and understand the migration will be finalized.</label></div>
+    <button class="btn btn-warning btn-lg" type="submit" id="finalize-btn"><i class="bi bi-lock"></i> Finalize Mukululo Migration</button>
+  </form>
+</div></div>
+{% endif %}
+{% endblock %}

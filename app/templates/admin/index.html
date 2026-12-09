@@ -14,6 +14,7 @@
 <div class="tile-grid">
   {{ tile(url_for('admin.historical_totals_list'), 'bi-lock', 'Official Totals', 'Locked historical months') }}
   {{ tile(url_for('historical.index'), 'bi-journal-text', 'Book Import', 'Historical contributor detail') }}
+  {% if config.get('MUKULULO_MIGRATION_ENABLED') %}{{ tile(url_for('mukululo_migration.index'), 'bi-diagram-3', 'Mukululo Book Migration', 'One-time name matching') }}{% endif %}
   {{ tile(url_for('historical.reconciliation'), 'bi-clipboard-data', 'Historical Reconciliation', 'Official vs attributed') }}
   {{ tile(url_for('historical.aliases'), 'bi-link-45deg', 'Remembered Matches', 'Book name aliases') }}
   {{ tile(url_for('banking.overview'), 'bi-bank', 'Bank Accounts', 'Balances') }}

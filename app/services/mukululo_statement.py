@@ -39,6 +39,10 @@ from app.services.settings import get_go_live_date
 from app.utils import to_local
 
 
+HISTORICAL_SOURCE = "Historical book"
+LIVE_SOURCE = "Live entry"
+
+
 @dataclass
 class StatementLine:
     date: date
@@ -47,6 +51,7 @@ class StatementLine:
     source: str                     # "Live entry" | "Historical book"
     reference: str = ""
     note: str = ""
+    book_name: str = ""             # historical lines: the raw book spelling, exactly as recorded
 
 
 @dataclass
@@ -64,6 +69,23 @@ class ContributorStatement:
     @property
     def count(self) -> int:
         return len(self.lines)
+
+    # Subtotals by source. They always add up to ``total`` (every line is exactly one of the two).
+    @property
+    def historical_total(self) -> int:
+        return sum(l.amount for l in self.lines if l.source == HISTORICAL_SOURCE)
+
+    @property
+    def live_total(self) -> int:
+        return sum(l.amount for l in self.lines if l.source != HISTORICAL_SOURCE)
+
+    @property
+    def historical_count(self) -> int:
+        return sum(1 for l in self.lines if l.source == HISTORICAL_SOURCE)
+
+    @property
+    def live_count(self) -> int:
+        return self.count - self.historical_count
 
     @property
     def first_date(self):
@@ -143,13 +165,14 @@ def build_statements(start: date, end: date, contributor_ids=None, include_zero=
         entered = to_local(t.created_at)
         lines[t.contributor_id].append(StatementLine(
             date=t.date, amount=t.amount, entered_on=entered.date() if entered else None,
-            source="Live entry",
+            source=LIVE_SOURCE,
             reference="", note=t.note or ""))
     for e in sorted(book_entries, key=lambda x: (x.collection_date, x.id)):
-        ref = f"Book p.{e.source_page}" + (f" r.{e.source_row}" if e.source_row else "")
+        page = e.source_page or ""
+        ref = (f"Book p.{page}" if page[:1].isdigit() else page) + (f" r.{e.source_row}" if e.source_row else "")
         lines[e.contributor_id].append(StatementLine(
             date=e.collection_date, amount=e.amount, entered_on=e.reported_date,
-            source="Historical book", reference=ref, note=e.note or ""))
+            source=HISTORICAL_SOURCE, reference=ref, note=e.note or "", book_name=e.book_name))
 
     ids = set(lines)
     cq = Contributor.query.filter(Contributor.merged_into_id.is_(None))
@@ -207,6 +230,27 @@ def build_statement_for(contributor: Contributor, start: date, end: date):
 
 
 # --- Optional annual target (presentation only; zero accounting effect) ----
+
+def book_names_for(contributor_id: int):
+    """The exact raw book spellings attributed to a contributor (Mukululo only), with totals.
+
+    Permanent audit/detail view - it reads only the entries, so it keeps working
+    after the temporary migration screen is removed. ``pending`` counts rows whose
+    batch is not finalized yet (attributed, but not in statement totals)."""
+    from sqlalchemy import case, func
+    rows = (db.session.query(HistoricalBookEntry.book_name, func.count(HistoricalBookEntry.id),
+                             func.sum(HistoricalBookEntry.amount), func.min(HistoricalBookEntry.collection_date),
+                             func.max(HistoricalBookEntry.collection_date),
+                             func.sum(case((HistoricalBookBatch.status == BookBatchStatus.FINALIZED, 0), else_=1)))
+            .join(HistoricalBookBatch, HistoricalBookBatch.id == HistoricalBookEntry.batch_id)
+            .filter(HistoricalBookEntry.contributor_id == contributor_id, HistoricalBookEntry.excluded.is_(False),
+                    HistoricalBookEntry.collection_type == CollectionType.MUKULULO)
+            .group_by(HistoricalBookEntry.book_name).all())
+    out = [{"name": n, "rows": c, "amount": int(a), "first": f, "last": l, "pending": int(p or 0)}
+           for n, c, a, f, l, p in rows]
+    out.sort(key=lambda r: (r["name"].casefold(), r["name"]))
+    return out
+
 
 def get_target(contributor_id: int, year: int):
     return ContributorAnnualMukululoTarget.query.filter_by(contributor_id=contributor_id, year=year).first()

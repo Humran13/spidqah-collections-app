@@ -17,7 +17,8 @@ from app.services.totals import contributor_detail_total
 from app.services.contributors import find_exact, find_similar
 from app.services.audit import log_audit
 from app.utils import roles_required, parse_amount_ugx
-from app.services.mukululo_statement import build_statement_for, get_target
+from app.services.mukululo_statement import (HISTORICAL_SOURCE, book_names_for, build_statement_for,
+                                             get_target)
 from app.blueprints.contributors.forms import ContributorForm
 
 contributors_bp = Blueprint("contributors", __name__, url_prefix="/contributors")
@@ -115,7 +116,13 @@ def profile(contributor_id):
             "remaining": max(0, target.amount - stmt.total),
             "percent": int(round(stmt.total * 100 / target.amount)),
         }
-    book_lines = [l for l in stmt.lines if l.source == "Historical book"]
+    # Unified Mukululo history (display filter only - totals above never change with it).
+    src = request.args.get("src") if request.args.get("src") in ("historical", "live") else ""
+    history_lines = [l for l in stmt.lines
+                     if not src or (l.source == HISTORICAL_SOURCE) == (src == "historical")]
+    history_lines = sorted(history_lines, key=lambda l: (l.date, l.entered_on or date.min), reverse=True)
+    book_names = book_names_for(contributor.id) if current_user.role == UserRole.ADMIN else []
+    pending_book_rows = sum(n["pending"] for n in book_names)
 
     return render_template(
         "contributors/profile.html",
@@ -128,7 +135,8 @@ def profile(contributor_id):
         transactions=transactions,
         statement_total=stmt.total,
         statement_count=stmt.count,
-        book_lines=book_lines,
+        stmt=stmt, history_lines=history_lines, src=src, book_names=book_names,
+        pending_book_rows=pending_book_rows,
         target=target_view,
         type_filter=collection_type if collection_type in CollectionType.__members__ else "",
         can_edit=current_user.role in (UserRole.ADMIN, UserRole.DATA_ENTRY),

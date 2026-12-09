@@ -375,3 +375,53 @@ def register_cli(app):
             f"{skipped_dupe} duplicate within this payload skipped. No contribution transactions or "
             f"financial totals were touched."
         )
+
+    @app.cli.command("import-mukululo-book")
+    @click.argument("workbook", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--commit", is_flag=True, default=False, help="Write the rows. Without it this is a dry run.")
+    @click.option("--admin-username", default=None, help="Admin who owns the import (required with --commit).")
+    @click.option("--batch-name", default=None, help="Draft batch to import into (created if missing).")
+    @with_appcontext
+    def import_mukululo_book(workbook, commit, admin_username, batch_name):
+        """Import the MUKULULO rows of a reviewed book workbook (.xlsx).
+
+        Reads only the "Book Entries" sheet. Friday/Sunday rows are ignored.
+        Never creates, matches or merges a contributor and never writes a
+        transaction or any accounting figure. Idempotent: rows already
+        imported are skipped. Dry run unless --commit is given."""
+        from app.services import book_workbook as bw
+
+        try:
+            data = bw.read_workbook(workbook)
+        except bw.WorkbookError as exc:
+            click.echo(f"ERROR: {exc}", err=True)
+            sys.exit(1)
+        planned, summary = bw.plan(data)
+        click.echo(f"Sheets in workbook : {', '.join(data.sheets)}")
+        click.echo(f"Sheet used         : {bw.SHEET_NAME}")
+        click.echo("Columns used       : " + ", ".join(data.columns_used.values()))
+        click.echo(f"Rows in sheet      : {data.rows_in_sheet} (ignored, not Mukululo: "
+                   f"{', '.join(f'{k} {v}' for k, v in data.other_type_rows.items()) or 'none'})")
+        click.echo(f"Mukululo rows      : {len(data.rows) + len(data.no_amount)} "
+                   f"({len(data.rows)} with an amount, {len(data.no_amount)} without)")
+        click.echo(f"Raw Mukululo names : {summary['names']}")
+        click.echo(f"Would import       : {summary['new']} new, {summary['skipped']} already present, "
+                   f"{summary['errors']} with errors, {summary['excluded']} marked do-not-import (kept, excluded)")
+        for r in data.no_amount:
+            click.echo(f"  NOT IMPORTABLE (no amount): line {r['source_line']} {r['collection_date']} {r['book_name']}")
+        for line, why in data.bad_rows:
+            click.echo(f"  UNUSABLE ROW: line {line}: {why}")
+        for p in planned:
+            if p.status == "ERROR":
+                click.echo(f"  ERROR row {p.line}: {'; '.join(p.errors)}")
+        if not commit:
+            click.echo("\nDRY RUN: no database changes made. Re-run with --commit --admin-username <admin>.")
+            return
+        user = User.query.filter_by(username=admin_username, role=UserRole.ADMIN, active=True).first() if admin_username else None
+        if user is None:
+            click.echo("ERROR: --admin-username must name an active Admin.", err=True)
+            sys.exit(1)
+        result = bw.import_data(data, user, batch_name or bw.DEFAULT_BATCH_NAME)
+        db.session.commit()
+        click.echo(f"\nIMPORTED: {result['added']} new row(s), {result['skipped']} skipped as already present. "
+                   "No contributor was created or matched; no financial figure was touched.")
