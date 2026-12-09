@@ -407,8 +407,11 @@ def register_cli(app):
         click.echo(f"Raw Mukululo names : {summary['names']}")
         click.echo(f"Would import       : {summary['new']} new, {summary['skipped']} already present, "
                    f"{summary['errors']} with errors, {summary['excluded']} marked do-not-import (kept, excluded)")
+        click.echo(f"Needs Amount       : {len(data.no_amount)} row(s) kept in staging, no amount invented, counted nowhere "
+                   f"({summary['staged_new']} new, {summary['staged_existing']} already staged); "
+                   f"{summary['names_waiting']} name(s) appear only on them")
         for r in data.no_amount:
-            click.echo(f"  NOT IMPORTABLE (no amount): line {r['source_line']} {r['collection_date']} {r['book_name']}")
+            click.echo(f"  NEEDS AMOUNT: line {r['source_line']} {r['collection_date']} {r['book_name']}")
         for line, why in data.bad_rows:
             click.echo(f"  UNUSABLE ROW: line {line}: {why}")
         for p in planned:
@@ -424,4 +427,5 @@ def register_cli(app):
         result = bw.import_data(data, user, batch_name or bw.DEFAULT_BATCH_NAME)
         db.session.commit()
         click.echo(f"\nIMPORTED: {result['added']} new row(s), {result['skipped']} skipped as already present. "
+                   f"{result.get('staged', 0)} row(s) with no readable amount kept under Needs Amount. "
                    "No contributor was created or matched; no financial figure was touched.")

@@ -13,7 +13,10 @@ kept exactly: book name, dates, amount, raw book line, review note.
 
 What cannot be imported is reported, never invented:
   * a Mukululo row with no readable amount (the model forbids a missing or
-    zero amount) -> listed in ``no_amount`` for the Admin to resolve from the book;
+    zero amount) -> kept in ``no_amount`` and parked in the temporary
+    "Needs Amount" staging table with every source detail but NO amount. It is
+    counted in no total until an Admin reads the amount off the physical book
+    (or explicitly excludes the row with a reason);
   * a row the reviewer marked ``Import? = NO`` is kept but EXCLUDED, so it is
     preserved without ever being attributed to a contributor.
 """
@@ -23,10 +26,11 @@ from datetime import date, datetime
 from app.extensions import db
 from app.models import BookBatchStatus, CollectionType, HistoricalBookBatch, HistoricalBookEntry
 from app.services import historical_book as hb
+from app.services import mukululo_migration as mm
 
 SHEET_NAME = "Book Entries"
-SOURCE_PAGE = "Book 2026"
-DEFAULT_BATCH_NAME = "Mukululo book migration"
+SOURCE_PAGE = mm.SOURCE_PAGE
+DEFAULT_BATCH_NAME = mm.DEFAULT_BATCH_NAME
 MAX_ROWS = 5000
 
 # header text (case/space-insensitive) -> key
@@ -61,7 +65,12 @@ class WorkbookData:
 
     @property
     def raw_names(self):
-        return {r["book_name"] for r in self.rows}
+        """Every raw Mukululo name in the sheet, including those only on rows that still need an amount."""
+        return {r["book_name"] for r in self.rows} | {r["book_name"] for r in self.no_amount}
+
+    @property
+    def names_needing_amount_only(self):
+        return {r["book_name"] for r in self.no_amount} - {r["book_name"] for r in self.rows}
 
 
 def _s(value):
@@ -146,7 +155,8 @@ def read_workbook(source) -> WorkbookData:
         flag = _s(cell(raw, "import_flag")).upper()
         if amount is None:
             data.no_amount.append({"source_line": line, "collection_date": d, "book_name": name,
-                                   "raw_line": _s(cell(raw, "raw_line")), "review_note": review or ""})
+                                   "raw_date": _s(cell(raw, "raw_date")), "raw_line": _s(cell(raw, "raw_line")),
+                                   "review_note": review or ""})
             continue
         row = {
             "source_page": SOURCE_PAGE, "source_row": line, "collection_date": d.isoformat(),
@@ -165,8 +175,15 @@ def plan(data: WorkbookData):
     planned = hb.plan_import(data.rows)
     summary = hb.summarize_plan(planned)
     summary["names"] = len(data.raw_names)
+    summary["names_waiting"] = len(data.names_needing_amount_only)
     summary["excluded"] = len(data.excluded)
     summary["no_amount"] = len(data.no_amount)
+    summary["staged_new"] = summary["staged_existing"] = 0
+    if data.no_amount:
+        from app.models import MukululoBookStaging
+        known = {r.source_row for r in MukululoBookStaging.query.filter_by(source_page=SOURCE_PAGE).all()}
+        summary["staged_existing"] = sum(1 for r in data.no_amount if r["source_line"] in known)
+        summary["staged_new"] = len(data.no_amount) - summary["staged_existing"]
     summary["other_type_rows"] = sum(data.other_type_rows.values())
     return planned, summary
 
@@ -192,5 +209,8 @@ def import_data(data: WorkbookData, user, batch_name=DEFAULT_BATCH_NAME):
             hb.set_excluded(entry, True, reason, user)
             flagged += 1
     summary["excluded_now"] = flagged
+    staged = mm.stage_rows(data.no_amount, user, batch=batch)
+    summary.update({"staged": staged["staged"], "staged_existing": staged["existing"],
+                    "staged_present": staged["present"]})
     summary["batch_id"] = batch.id
     return summary

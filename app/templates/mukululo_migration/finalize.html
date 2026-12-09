@@ -13,6 +13,11 @@
 <div class="card mb-3"><div class="card-body">
   <table class="table table-sm mb-0" id="verification">
     <tbody>
+      <tr><th>Total Mukululo book rows (source)</th><td class="text-end" id="v-source-rows">{{ v.source_rows }}</td></tr>
+      <tr><th>Imported / valid rows</th><td class="text-end" id="v-valid-rows">{{ v.rows_total }}</td></tr>
+      <tr><th>Excluded duplicate / review-only rows</th><td class="text-end" id="v-excluded-rows">{{ v.excluded_rows }}{% if v.excluded_rows %} &middot; {{ v.excluded_amount | ugx }}{% endif %}</td></tr>
+      <tr><th>Unresolved amount rows</th><td class="text-end {{ 'text-danger fw-bold' if v.unresolved_rows }}" id="v-unresolved-rows">{{ v.unresolved_rows }}</td></tr>
+      <tr><th>Unresolved rows excluded with a reason</th><td class="text-end" id="v-excluded-unresolved">{{ v.excluded_unresolved_rows }}</td></tr>
       <tr><th>Total raw Mukululo names</th><td class="text-end">{{ v.names_total }}</td></tr>
       <tr><th>Matched names</th><td class="text-end">{{ v.names_matched }}</td></tr>
       <tr><th>Unmatched names</th><td class="text-end {{ 'text-danger fw-bold' if v.names_unmatched }}" id="v-unmatched-names">{{ v.names_unmatched }}</td></tr>
@@ -22,11 +27,24 @@
       <tr><th>Historical Mukululo amount</th><td class="text-end num">{{ v.amount_total | ugx }}</td></tr>
       <tr><th>Amount attributed to contributors</th><td class="text-end num">{{ v.amount_attributed | ugx }}</td></tr>
       <tr><th>Difference</th><td class="text-end num {{ 'text-danger fw-bold' if v.difference }}" id="v-difference">{{ v.difference | ugx }}</td></tr>
-      {% if v.excluded_rows %}<tr><th>Excluded / review-only rows (kept, never attributed)</th><td class="text-end">{{ v.excluded_rows }} &middot; {{ v.excluded_amount | ugx }}</td></tr>{% endif %}
+      <tr><th>Official historical Mukululo amount</th><td class="text-end num" id="v-official">{{ v.official_total | ugx }}</td></tr>
+      <tr><th>Official amount not attributed to anyone (remainder)</th><td class="text-end num" id="v-remainder">{{ v.official_remainder | ugx }}</td></tr>
     </tbody>
   </table>
 </div></div>
 
+{% if v.unresolved %}
+<div class="card border-warning mb-3" id="v-unresolved-list"><div class="card-header">Rows still needing an amount</div>
+  {% for r in v.unresolved %}<div class="p-2 px-3 border-bottom small"><strong>line {{ r.source_row }}</strong> &middot; {{ r.collection_date.strftime('%d %b %Y') }}{% if r.raw_date %} (written: {{ r.raw_date }}){% endif %} &middot; {{ r.book_name }}
+    {% if r.raw_line %}<div class="text-muted">{{ r.raw_line }}</div>{% endif %}{% if r.review_note %}<div class="text-warning-emphasis">{{ r.review_note }}</div>{% endif %}
+    {% if not v.finalized_at %}<a href="{{ url_for('mukululo_migration.needs_amount_row', row_id=r.id) }}">Open</a>{% endif %}</div>{% endfor %}
+</div>
+{% endif %}
+{% if v.excluded_unresolved %}
+<div class="card mb-3" id="v-excluded-list"><div class="card-header">Unresolved rows excluded with a reason (kept for the record)</div>
+  {% for r in v.excluded_unresolved %}<div class="p-2 px-3 border-bottom small"><strong>line {{ r.source_row }}</strong> &middot; {{ r.collection_date.strftime('%d %b %Y') }} &middot; {{ r.book_name }}<div class="text-muted">Reason: {{ r.exclusion_reason }} &middot; {{ r.excluded_by.display_name if r.excluded_by else '-' }} &middot; {{ r.excluded_at | localtime('%d %b %Y %H:%M') }}</div></div>{% endfor %}
+</div>
+{% endif %}
 {% for n in v.notes %}<div class="alert alert-secondary small">{{ n }}</div>{% endfor %}
 {% if v.blockers %}
 <div class="alert alert-danger" id="blockers"><strong>Not ready to finalize:</strong><ul class="mb-0">{% for b in v.blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>

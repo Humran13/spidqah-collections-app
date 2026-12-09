@@ -30,7 +30,7 @@
   </div>
   {% if summary.excluded %}<div class="alert alert-secondary small mt-3 mb-0">{{ summary.excluded }} row(s) marked <strong>do not import</strong> in the workbook are kept but excluded (never attributed).</div>{% endif %}
   {% if data.no_amount %}
-  <div class="alert alert-warning small mt-3 mb-0"><strong>{{ data.no_amount | length }} Mukululo row(s) have no readable amount</strong> and cannot be stored (an amount is required, none is invented). Resolve them from the book and add them in Historical Records:
+  <div class="alert alert-warning small mt-3 mb-0" id="import-no-amount"><strong>{{ data.no_amount | length }} Mukululo row(s) have no readable amount.</strong> No amount is invented and they are counted in no total. Importing keeps them under <strong>Needs Amount</strong> ({{ summary.staged_new }} new, {{ summary.staged_existing }} already kept) so you can enter the amount from the physical book, or exclude a row with a reason. {{ summary.names_waiting }} raw name(s) appear only on these rows.
     <ul class="mb-0">{% for r in data.no_amount %}<li>line {{ r.source_line }} &middot; {{ r.collection_date.strftime('%d %b %Y') }} &middot; {{ r.book_name }}</li>{% endfor %}</ul></div>
   {% endif %}
   {% if data.bad_rows %}<div class="alert alert-danger small mt-3 mb-0">{{ data.bad_rows | length }} row(s) unusable: {% for l, why in data.bad_rows %}line {{ l }} ({{ why }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
@@ -38,7 +38,7 @@
 <form method="post" action="{{ url_for('mukululo_migration.import_confirm') }}" class="d-flex gap-2 flex-wrap">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="payload" value="{{ payload }}">
-  <button class="btn btn-success btn-lg" type="submit" {{ 'disabled' if not summary.new and not summary.excluded }}>Import {{ summary.new }} row(s)</button>
+  <button class="btn btn-success btn-lg" type="submit" {{ 'disabled' if not summary.new and not summary.excluded and not summary.staged_new }}>Import {{ summary.new }} row(s)</button>
   <a class="btn btn-outline-secondary btn-lg" href="{{ url_for('mukululo_migration.import_book') }}">Cancel</a>
 </form>
 {% endif %}

@@ -30,6 +30,7 @@ from app.models import (
     FundType,
     HistoricalBookEntry,
     HistoricalOfficialMonthlyTotal,
+    MukululoBookStaging,
     ReconciliationStatus,
     TransactionStatus,
 )
@@ -810,7 +811,8 @@ class TestWorkbookImport:
         assert data.sheets == ["README", "Book Entries", "Mukululo Names"] and data.rows_in_sheet == 9
         assert data.other_type_rows == {"FRIDAY": 1, "SUNDAY": 1, "OTHER": 1}
         assert len(data.rows) == 5 and len(data.no_amount) == 1 and data.no_amount[0]["source_line"] == "17"
-        assert data.raw_names == {"Zed A", "ZED A", "Yara B", "Dup Row"}           # exact spellings, case kept
+        assert data.raw_names == {"Zed A", "ZED A", "Yara B", "Dup Row", "Nobody Sure"}   # exact spellings, case kept
+        assert data.names_needing_amount_only == {"Nobody Sure"}
         assert data.excluded == {"16": "Possible duplicate exact repeated row"}
         assert set(data.columns_used) >= {"source_line", "collection_date", "type", "book_name", "amount", "raw_line"}
 
@@ -845,8 +847,8 @@ class TestWorkbookImport:
         path.write_bytes(make_workbook(WORKBOOK_ROWS).getvalue())
         runner = app.test_cli_runner()
         out = runner.invoke(args=["import-mukululo-book", str(path)])
-        assert out.exit_code == 0 and "DRY RUN" in out.output and "Raw Mukululo names : 4" in out.output
-        assert "NOT IMPORTABLE (no amount): line 17" in out.output and HistoricalBookEntry.query.count() == 0
+        assert out.exit_code == 0 and "DRY RUN" in out.output and "Raw Mukululo names : 5" in out.output
+        assert "NEEDS AMOUNT: line 17" in out.output and HistoricalBookEntry.query.count() == 0 and MukululoBookStaging.query.count() == 0
         assert runner.invoke(args=["import-mukululo-book", str(path), "--commit"]).exit_code == 1      # needs an Admin
         assert HistoricalBookEntry.query.count() == 0
         out = runner.invoke(args=["import-mukululo-book", str(path), "--commit", "--admin-username", "admin1"])
@@ -868,3 +870,294 @@ class TestWorkbookImport:
         assert client.post(BASE + "/import/confirm", data={"payload": payload}).status_code == 302
         assert HistoricalBookEntry.query.count() == 5
         assert "Zed A" in client.get(BASE + "/").data.decode()
+
+
+# --- Needs Amount: rows whose amount could not be read (kept, never invented, never counted) -------------------
+
+NEEDS_ROWS = [
+    row(3001, "2026-02-20", "MUKULULO", "lOsT  Name", None, raw_line="lOsT Name - ??", review="Amount unclear/missing", flag="REVIEW",
+        raw_date="20th/feb/26"),
+    row(3002, "2026-03-20", "MUKULULO", "Abbas", None, raw_line="Abbas - smudged", review="Amount unclear/missing", flag="REVIEW"),
+    row(3003, "2026-03-27", "FRIDAY", "Friday Missing", None, review="Amount unclear/missing"),
+    row(3004, "2026-03-29", "SUNDAY", "Sunday Missing", None, review="Amount unclear/missing"),
+]
+
+
+@pytest.fixture()
+def waiting(db, admin_user, book):
+    """The synthetic workbook's amount-less rows imported through the real importer."""
+    data = bw.read_workbook(make_workbook(NEEDS_ROWS))
+    summary = bw.import_data(data, admin_user)
+    db.session.commit()
+    return summary
+
+
+def staged(line):
+    return MukululoBookStaging.query.filter_by(source_row=str(line)).one()
+
+
+def resolve(client, line, amount, confirm="y"):
+    data = {"amount": amount}
+    if confirm:
+        data["confirm"] = confirm
+    return client.post(f"{BASE}/needs-amount/{staged(line).id}/resolve", data=data, follow_redirects=False)
+
+
+class TestNeedsAmount:
+    # 1-3: preserved, not counted, raw names intact
+    def test_missing_amount_rows_are_preserved_in_staging_with_every_source_detail(self, db, admin_user, book, waiting):
+        assert waiting["staged"] == 2 and MukululoBookStaging.query.count() == 2
+        r = staged(3001)
+        assert (r.status, r.amount, r.entry_id) == ("NEEDS_AMOUNT", None, None)
+        assert (r.source_page, r.collection_date, r.raw_date, r.raw_line, r.review_note) == (
+            "Book 2026", date(2026, 2, 20), "20th/feb/26", "lOsT Name - ??", "Amount unclear/missing")
+        assert HistoricalBookEntry.query.filter_by(source_row="3001").count() == 0        # not a historical entry (no amount)
+
+    def test_they_do_not_affect_any_total_before_resolution(self, client, db, admin_user, accounting_world, people, waiting):
+        login(client, "admin1")
+        base = mm.progress()
+        assert (base["rows_total"], base["amount_total"], base["unresolved_rows"]) == (len(MUK), sum(a for _, _, a in MUK), 2)
+        assert "lOsT Name" not in {g["name"] for g in mm.name_groups("all")}               # not in the matching pool yet
+        assert (db.session.query(db.func.sum(HistoricalBookEntry.amount))
+                .filter(HistoricalBookEntry.collection_type == CollectionType.MUKULULO).scalar()) == sum(a for _, _, a in MUK)
+        st = build_statement_for(people["abbas"], *Y)
+        assert st.historical_total == 0 and st.total == LIVE_ABBAS                         # nothing attributed, nothing added
+
+    def test_the_raw_name_is_preserved_exactly_as_transcribed(self, client, db, admin_user, waiting):
+        assert staged(3001).book_name == "lOsT Name"                                       # case kept, only whitespace collapsed
+        login(client, "admin1")
+        html = client.get(BASE + "/needs-amount").data.decode()
+        assert "lOsT Name" in html and "20th/feb/26" in html and "lOsT Name - ??" in html and "Amount unclear/missing" in html
+        assert "source line 3001" in html and "20 Feb 2026" in html
+
+    def test_reimporting_the_workbook_adds_no_second_staging_row(self, db, admin_user, waiting):
+        again = bw.import_data(bw.read_workbook(make_workbook(NEEDS_ROWS)), admin_user)
+        db.session.commit()
+        assert again["staged"] == 0 and again["staged_existing"] == 2 and MukululoBookStaging.query.count() == 2
+
+    # 4-5: Admin enters the amount, row becomes a normal historical Mukululo entry
+    def test_admin_enters_the_real_amount_and_the_row_becomes_a_normal_historical_entry(self, client, db, admin_user, people, waiting):
+        login(client, "admin1")
+        n_contrib, n_txn = Contributor.query.count(), ContributionTransaction.query.count()
+        assert resolve(client, 3001, "25,000").status_code == 302
+        r = staged(3001)
+        assert (r.status, r.amount, r.resolved_by_id) == ("RESOLVED", 25_000, admin_user.id) and r.resolved_at
+        e = db.session.get(HistoricalBookEntry, r.entry_id)
+        assert (e.collection_type, e.book_name, e.amount, e.collection_date, e.source_page, e.source_row) == (
+            CollectionType.MUKULULO, "lOsT Name", 25_000, date(2026, 2, 20), "Book 2026", "3001")
+        assert (e.raw_line, e.raw_date, e.review_note) == ("lOsT Name - ??", "20th/feb/26", "Amount unclear/missing")
+        assert e.contributor_id is None and e.match_source is None and not e.excluded      # NOT matched automatically
+        assert e.batch.name == bw.DEFAULT_BATCH_NAME and e.batch.status == BookBatchStatus.DRAFT
+        assert Contributor.query.count() == n_contrib and ContributionTransaction.query.count() == n_txn
+
+    @pytest.mark.parametrize("amount", ["", "abc", "0", "-5", "1.5", "12 000x"])
+    def test_an_invalid_amount_is_refused_and_nothing_changes(self, client, db, admin_user, waiting, amount):
+        login(client, "admin1")
+        resp = resolve(client, 3001, amount)
+        assert resp.status_code == 302 and staged(3001).status == "NEEDS_AMOUNT" and staged(3001).amount is None
+        assert HistoricalBookEntry.query.filter_by(source_row="3001").count() == 0
+
+    def test_the_confirmation_is_required(self, client, db, admin_user, waiting):
+        login(client, "admin1")
+        resolve(client, 3001, "5000", confirm=None)
+        assert staged(3001).status == "NEEDS_AMOUNT" and HistoricalBookEntry.query.filter_by(source_row="3001").count() == 0
+
+    def test_a_resolved_row_cannot_be_resolved_twice(self, client, db, admin_user, waiting):
+        mm.resolve_amount(staged(3001).id, "5000", admin_user, True)
+        db.session.commit()
+        with pytest.raises(mm.MigrationError):
+            mm.resolve_amount(staged(3001).id, "9000", admin_user, True)
+        assert HistoricalBookEntry.query.filter_by(source_row="3001").one().amount == 5000
+        assert bw.import_data(bw.read_workbook(make_workbook(NEEDS_ROWS)), admin_user)["staged"] == 0   # not re-staged
+        db.session.commit()
+        assert HistoricalBookEntry.query.filter_by(source_row="3001").count() == 1
+
+    # 6-8: joins the normal workflow, can be assigned, shows on the contributor report
+    def test_the_resolved_name_appears_in_the_normal_unmatched_pool(self, client, db, admin_user, people, waiting):
+        login(client, "admin1")
+        assert "lOsT Name" not in listed_names(client)
+        mm.resolve_amount(staged(3001).id, "25000", admin_user, True)
+        db.session.commit()
+        assert "lOsT Name" in listed_names(client) and mm.progress()["names_unmatched"] == 8
+        assert mm.progress()["unresolved_rows"] == 1
+
+    def test_a_resolved_row_under_an_already_matched_name_is_not_auto_matched(self, db, admin_user, people, waiting):
+        assign(db, admin_user, ["Abbas"], people["abbas"])
+        mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        db.session.commit()
+        new = HistoricalBookEntry.query.filter_by(source_row="3002").one()
+        assert new.contributor_id is None                                                  # the Admin still decides
+        g = next(g for g in mm.name_groups("unmatched") if g["name"] == "Abbas")
+        assert (g["unmatched_rows"], g["unmatched_amount"], g["matched_rows"]) == (1, 4000, 3)
+
+    def test_it_can_be_assigned_to_an_existing_live_contributor_and_the_report_shows_date_and_amount(
+            self, client, db, admin_user, people, waiting):
+        mm.resolve_amount(staged(3001).id, "25000", admin_user, True)
+        mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        db.session.commit()
+        n = Contributor.query.count()
+        assign(db, admin_user, ["lOsT Name"], people["bob"])
+        assign(db, admin_user, ABBAS_NAMES, people["abbas"])
+        assign(db, admin_user, KATETE_NAMES, people["katete"])
+        assign(db, admin_user, ["ABBAS TEST"], people["abbas"])
+        assert Contributor.query.count() == n
+        mm.finalize(admin_user, True)
+        db.session.commit()
+        st = build_statement_for(people["bob"], *Y)
+        line = [l for l in st.lines if l.book_name == "lOsT Name"]
+        assert len(line) == 1 and (line[0].date, line[0].amount) == (date(2026, 2, 20), 25_000)
+        assert st.historical_total == 25_000
+        login(client, "admin1")
+        html = client.get(f"/contributors/{people['bob'].id}").data.decode()
+        assert "20 Feb 2026" in html and "25,000" in html and "lOsT Name" in html
+
+    # 9-11: finalization rule, exclusion, audit
+    def test_finalization_is_blocked_while_unresolved_rows_remain_even_at_zero_unmatched_names(self, client, db, admin_user, people, waiting):
+        assign_everything(db, admin_user, people)
+        v = mm.verification()
+        assert v["names_unmatched"] == 0 and v["unresolved_rows"] == 2 and not v["can_finalize"]
+        assert any("still need an amount" in b and "3001" in b for b in v["blockers"])
+        with pytest.raises(mm.MigrationError):
+            mm.finalize(admin_user, True)
+        login(client, "admin1")
+        page = client.post(BASE + "/finalize", data={"confirm": "y"}, follow_redirects=True).data.decode()
+        assert "still need an amount" in page and not mm.is_finalized() and 'id="finalize-btn"' not in page
+        assert 'id="v-unresolved-rows"' in page and "lOsT Name" in page                    # listed clearly
+
+    def test_admin_can_explicitly_exclude_an_unrecoverable_row_with_a_reason(self, client, db, admin_user, people, waiting):
+        login(client, "admin1")
+        url = f"{BASE}/needs-amount/{staged(3001).id}/exclude"
+        for bad in ({"reason": "", "confirm": "y"}, {"reason": "ok", "confirm": "y"}, {"reason": "Page torn, unreadable", }):
+            client.post(url, data=bad)
+            assert staged(3001).status == "NEEDS_AMOUNT"                                   # reason + confirmation both required
+        assert client.post(url, data={"reason": "Page torn, unreadable", "confirm": "y"}).status_code == 302
+        r = staged(3001)
+        assert (r.status, r.exclusion_reason, r.excluded_by_id, r.amount, r.entry_id) == (
+            "EXCLUDED", "Page torn, unreadable", admin_user.id, None, None) and r.excluded_at
+        assert HistoricalBookEntry.query.filter_by(source_row="3001").count() == 0         # never counted, never an entry
+        assert "lOsT Name" not in {g["name"] for g in mm.name_groups("all")}
+        mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        db.session.commit()
+        assign_everything(db, admin_user, people)
+        v = mm.verification()
+        assert v["unresolved_rows"] == 0 and v["excluded_unresolved_rows"] == 1
+        # the row stays visible on the verification screen after exclusion
+        page = client.get(BASE + "/finalize").data.decode()
+        assert "Page torn, unreadable" in page and 'id="v-excluded-list"' in page
+
+    def test_exclusion_and_resolution_are_audited_and_stay_in_the_history(self, client, db, admin_user, people, waiting):
+        login(client, "admin1")
+        mm.exclude_unresolved(staged(3001).id, "Page torn, unreadable", admin_user, True)
+        mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        db.session.commit()
+        events = {}
+        for a in AuditLog.query.filter_by(entity_type=mm.ENTITY_STAGING).all():
+            events.setdefault(__import__("json").loads(a.after_json)["event"], []).append(a)
+        assert set(events) == {"STAGED_NO_AMOUNT", "EXCLUDE_UNRESOLVED", "RESOLVE_AMOUNT"}
+        ex = events["EXCLUDE_UNRESOLVED"][0]
+        assert ex.reason == "Page torn, unreadable" and ex.user_id == admin_user.id and ex.entity_id == staged(3001).id
+        rs = events["RESOLVE_AMOUNT"][0]
+        assert '"amount": 4000' in rs.after_json and rs.user_id == admin_user.id and rs.timestamp
+        assert AuditLog.query.filter_by(entity_type=hb.ENTITY_ENTRY, entity_id=staged(3002).entry_id).count() >= 1
+        page = client.get(BASE + "/history").data.decode()
+        assert "EXCLUDE_UNRESOLVED" in page and "Page torn, unreadable" in page and "RESOLVE_AMOUNT" in page
+
+    def test_an_excluded_row_can_be_restored_and_it_is_audited(self, db, admin_user, waiting):
+        mm.exclude_unresolved(staged(3001).id, "Page torn, unreadable", admin_user, True)
+        mm.restore_unresolved(staged(3001).id, admin_user)
+        db.session.commit()
+        r = staged(3001)
+        assert r.status == "NEEDS_AMOUNT" and r.exclusion_reason is None
+        assert AuditLog.query.filter_by(entity_type=mm.ENTITY_STAGING, entity_id=r.id).count() == 3
+
+    # 12: Mukululo only
+    def test_friday_and_sunday_rows_without_an_amount_never_enter_the_workflow(self, client, db, admin_user, waiting):
+        assert {r.book_name for r in MukululoBookStaging.query.all()} == {"lOsT Name", "Abbas"}
+        assert bw.read_workbook(make_workbook(NEEDS_ROWS)).other_type_rows == {"FRIDAY": 1, "SUNDAY": 1}
+        login(client, "admin1")
+        for url in ("/needs-amount", "/needs-amount?f=all", "/", "/finalize"):
+            page = client.get(BASE + url).data.decode()
+            assert "Friday Missing" not in page and "Sunday Missing" not in page
+
+    # 13-14: accounting and cutover untouched
+    @pytest.mark.parametrize("step", ["stage", "resolve", "exclude", "assign", "finalize"])
+    def test_official_historical_and_agm_cutover_figures_never_move(self, client, db, admin_user, accounting_world, people, book, step):
+        login(client, "admin1")
+        before = accounting(client)
+        stmts = lambda: {k: (s.historical_total, s.live_total, s.total, len(s.lines))
+                         for k, c in people.items() for s in [build_statement_for(c, *Y)]}
+        stmt_before = stmts()
+        bw.import_data(bw.read_workbook(make_workbook(NEEDS_ROWS)), admin_user)
+        if step in ("resolve", "assign", "finalize"):
+            mm.resolve_amount(staged(3001).id, "25000", admin_user, True)
+            mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        if step == "exclude":
+            mm.exclude_unresolved(staged(3001).id, "Page torn, unreadable", admin_user, True)
+        if step in ("assign", "finalize"):
+            assign(db, admin_user, ["lOsT Name"], people["bob"])
+        if step == "finalize":
+            assign(db, admin_user, ABBAS_NAMES, people["abbas"])
+            assign(db, admin_user, KATETE_NAMES, people["katete"])
+            assign(db, admin_user, ["ABBAS TEST"], people["abbas"])
+            mm.finalize(admin_user, True)
+        db.session.commit()
+        assert accounting(client) == before                                              # official totals, banking, use, Daily Close...
+        after = stmts()
+        if step in ("stage", "resolve", "exclude", "assign"):
+            assert after == stmt_before                                                  # pre-finalization: nothing is counted
+        else:                                                                            # finalized: exactly the attributed rows, once
+            assert after["bob"][0] == 25_000 and after["abbas"][1] == LIVE_ABBAS         # live untouched; no double count
+            assert after["abbas"][2] == after["abbas"][0] + after["abbas"][1]
+
+    # permissions, read-only
+    @pytest.mark.parametrize("user", ["dataentry1", "viewer1", "collector1"])
+    def test_only_admin_can_see_or_change_needs_amount(self, client, db, admin_user, data_entry_user, viewer_user, collector_user, waiting, user):
+        login(client, user)
+        rid = staged(3001).id
+        assert client.get(BASE + "/needs-amount").status_code == 403
+        assert client.get(f"{BASE}/needs-amount/{rid}").status_code == 403
+        for action, data in (("resolve", {"amount": "5000", "confirm": "y"}), ("exclude", {"reason": "Page torn, unreadable", "confirm": "y"}),
+                             ("restore", {})):
+            assert client.post(f"{BASE}/needs-amount/{rid}/{action}", data=data).status_code == 403
+        assert staged(3001).status == "NEEDS_AMOUNT"
+
+    def test_a_finalized_migration_is_read_only_for_needs_amount(self, db, admin_user, people, waiting):
+        mm.resolve_amount(staged(3001).id, "25000", admin_user, True)
+        mm.exclude_unresolved(staged(3002).id, "Page torn, unreadable", admin_user, True)
+        assign_everything(db, admin_user, people)
+        assign(db, admin_user, ["lOsT Name"], people["bob"])
+        mm.finalize(admin_user, True)
+        db.session.commit()
+        with pytest.raises(mm.MigrationError):
+            mm.restore_unresolved(staged(3002).id, admin_user)
+        with pytest.raises(mm.MigrationError):
+            mm.exclude_unresolved(staged(3002).id, "Another reason", admin_user, True)
+
+    def test_the_verification_screen_shows_every_required_count(self, client, db, admin_user, people, waiting):
+        login(client, "admin1")
+        mm.resolve_amount(staged(3002).id, "4000", admin_user, True)
+        mm.exclude_unresolved(staged(3001).id, "Page torn, unreadable", admin_user, True)
+        assign_everything(db, admin_user, people)                   # includes the newly resolved Abbas row
+        v = mm.verification()
+        assert (v["source_rows"], v["rows_total"], v["excluded_rows"], v["unresolved_rows"], v["excluded_unresolved_rows"]) == (
+            len(MUK) + 1 + 1, len(MUK) + 1, 0, 0, 1)
+        assert v["official_remainder"] == v["official_total"] - v["official_attributed"] and v["can_finalize"]
+        page = client.get(BASE + "/finalize").data.decode()
+        for marker in ("v-source-rows", "v-valid-rows", "v-excluded-rows", "v-unresolved-rows", "v-excluded-unresolved",
+                       "v-unmatched-names", "v-official", "v-remainder"):
+            assert f'id="{marker}"' in page
+
+    def test_the_existing_repeated_row_keeps_its_duplicate_handling(self, db, admin_user, book, waiting):
+        data = bw.read_workbook(make_workbook(WORKBOOK_ROWS + NEEDS_ROWS))
+        bw.import_data(data, admin_user)
+        db.session.commit()
+        dup = HistoricalBookEntry.query.filter_by(source_row="16").one()
+        assert dup.excluded and dup.amount == 250_000 and "Possible duplicate" in dup.excluded_reason and dup.contributor_id is None
+        assert MukululoBookStaging.query.filter_by(source_row="16").count() == 0           # an excluded duplicate is not "unresolved"
+
+    def test_the_staging_table_cannot_hold_a_zero_or_negative_amount(self, db, admin_user, waiting):
+        from sqlalchemy.exc import IntegrityError
+        staged(3001).amount = 0
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Source line {{ row.source_row }} - Needs Amount{% endblock %}
+{% block head %}<style>#resolve-form .form-check-input, #exclude-form .form-check-input { width: 1.5rem; height: 1.5rem; margin-top: .1rem; flex: none; }
+#resolve-form .form-check, #exclude-form .form-check { display: flex; gap: .6rem; align-items: flex-start; padding-left: 0; }</style>{% endblock %}
+{% block content %}
+{% call page_head('Source line ' ~ row.source_row, 'A Mukululo book line with no readable amount.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.needs_amount') }}"><i class="bi bi-arrow-left"></i> Needs Amount</a>
+{% endcall %}
+
+<div class="card mb-3" id="row-detail"><div class="card-body">
+  <dl class="row mb-0">
+    <dt class="col-5 col-md-3">Raw book name</dt><dd class="col-7 col-md-9 fw-bold" id="rd-name" style="overflow-wrap:anywhere">{{ row.book_name }}</dd>
+    <dt class="col-5 col-md-3">Source line</dt><dd class="col-7 col-md-9">{{ row.source_row }} <span class="text-muted">({{ row.source_page }})</span></dd>
+    <dt class="col-5 col-md-3">Date (parsed)</dt><dd class="col-7 col-md-9">{{ row.collection_date.strftime('%d %b %Y') }}</dd>
+    <dt class="col-5 col-md-3">Date (as written)</dt><dd class="col-7 col-md-9">{{ row.raw_date or '-' }}</dd>
+    <dt class="col-5 col-md-3">Original book line</dt><dd class="col-7 col-md-9">{% if row.raw_line %}<code style="white-space:normal">{{ row.raw_line }}</code>{% else %}-{% endif %}</dd>
+    <dt class="col-5 col-md-3">Review note</dt><dd class="col-7 col-md-9">{{ row.review_note or '-' }}</dd>
+    <dt class="col-5 col-md-3">Status</dt><dd class="col-7 col-md-9" id="rd-status">{{ {'NEEDS_AMOUNT': 'Needs amount - not counted anywhere', 'RESOLVED': 'Resolved', 'EXCLUDED': 'Excluded (cannot be recovered)'}[row.status] }}</dd>
+    {% if row.status == 'RESOLVED' %}
+    <dt class="col-5 col-md-3">Amount saved</dt><dd class="col-7 col-md-9">UGX {{ '{:,}'.format(row.amount) }} &middot; by {{ row.resolved_by.display_name if row.resolved_by else '-' }} &middot; {{ row.resolved_at | localtime }}</dd>
+    {% elif row.status == 'EXCLUDED' %}
+    <dt class="col-5 col-md-3">Excluded because</dt><dd class="col-7 col-md-9">{{ row.exclusion_reason }} <span class="text-muted">&middot; {{ row.excluded_by.display_name if row.excluded_by else '-' }} &middot; {{ row.excluded_at | localtime }}</span></dd>
+    {% endif %}
+  </dl>
+</div></div>
+
+{% if row.status == 'NEEDS_AMOUNT' and not finalized %}
+<div class="card mb-3 border-success"><div class="card-body">
+  <h2 class="h5">Enter the amount from the physical book</h2>
+  <p class="small text-muted mb-2">The row becomes a normal historical Mukululo entry with the exact name, date and book line above. It is <strong>not</strong> matched to anyone and no contributor is created - the name then appears in the unmatched-name list for you to assign.</p>
+  <form method="post" action="{{ url_for('mukululo_migration.needs_amount_resolve', row_id=row.id) }}" class="d-flex flex-column gap-2" id="resolve-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div><label class="form-label" for="amount">Amount (UGX)</label>
+      <input class="form-control form-control-lg" id="amount" name="amount" inputmode="numeric" autocomplete="off" value="{{ amount }}" placeholder="e.g. 20000" required></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="confirm" value="y" id="confirm-amount" required>
+      <label class="form-check-label" for="confirm-amount">This is the amount written in the physical book for this line.</label></div>
+    <button class="btn btn-success btn-lg" type="submit" id="save-amount">Save amount</button>
+  </form>
+</div></div>
+
+<div class="card border-secondary"><div class="card-body">
+  <h2 class="h6">Cannot be recovered from the book?</h2>
+  <p class="small text-muted mb-2">Exclude the row. A reason and confirmation are required; the row stays visible here and in the migration history, and is never counted.</p>
+  <form method="post" action="{{ url_for('mukululo_migration.needs_amount_exclude', row_id=row.id) }}" class="d-flex flex-column gap-2" id="exclude-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input class="form-control" name="reason" maxlength="500" placeholder="Reason (required)" aria-label="Reason" required>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="confirm" value="y" id="confirm-exclude" required>
+      <label class="form-check-label" for="confirm-exclude">I confirm this row cannot be recovered and should be excluded.</label></div>
+    <button class="btn btn-outline-danger" type="submit" id="exclude-btn">Exclude unresolved row</button>
+  </form>
+</div></div>
+{% elif row.status == 'EXCLUDED' and not finalized %}
+<form method="post" action="{{ url_for('mukululo_migration.needs_amount_restore', row_id=row.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-outline-secondary" type="submit">Restore to Needs Amount</button>
+</form>
+{% elif finalized %}
+<div class="alert alert-success mb-0"><i class="bi bi-lock"></i> The migration is finalized and read-only.</div>
+{% endif %}
+{% endblock %}

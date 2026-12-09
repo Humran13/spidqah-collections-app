@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Needs Amount{% endblock %}
+{% block content %}
+{% call page_head('Needs Amount', 'Mukululo book lines whose amount could not be read. No amount is invented and none of these counts in any total until you enter the amount from the physical book.') %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
+{% endcall %}
+
+{% if finalized %}<div class="alert alert-success"><i class="bi bi-lock"></i> The migration is finalized and read-only.</div>{% endif %}
+
+<div class="d-flex flex-wrap gap-2 mb-3" id="needs-filter">
+  {% for key, label, n in [('needs', 'Needs amount', progress.unresolved_rows), ('resolved', 'Resolved', progress.resolved_rows), ('excluded', 'Excluded', progress.excluded_unresolved_rows), ('all', 'All', progress.unresolved_rows + progress.resolved_rows + progress.excluded_unresolved_rows)] %}
+  <a class="btn btn-sm {{ 'btn-success' if f == key else 'btn-outline-secondary' }}" href="{{ url_for('mukululo_migration.needs_amount', f=key) }}">{{ label }} ({{ n }})</a>
+  {% endfor %}
+</div>
+
+{% if progress.unresolved_rows and f == 'needs' %}
+<div class="alert alert-warning small" id="needs-banner"><strong>{{ progress.unresolved_rows }} row(s) need an amount</strong> across {{ progress.unresolved_names }} raw name(s);
+  {{ progress.unresolved_names_only }} of those name(s) appear <em>only</em> on these rows and will join the matching list once an amount is saved. The migration cannot be finalized until every row here is resolved or explicitly excluded.</div>
+{% endif %}
+
+<div class="card" id="needs-list">
+  {% for r in rows %}
+  <div class="p-3 border-bottom needs-row" data-line="{{ r.source_row }}">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+      <div>
+        <span class="badge {{ {'NEEDS_AMOUNT': 'badge-soft-warn', 'RESOLVED': 'badge-soft-ok', 'EXCLUDED': 'badge-soft-muted'}[r.status] }}">{{ {'NEEDS_AMOUNT': 'Needs amount', 'RESOLVED': 'Resolved', 'EXCLUDED': 'Excluded'}[r.status] }}</span>
+        <strong class="ms-1" style="overflow-wrap:anywhere">{{ r.book_name }}</strong>
+        <span class="text-muted small">&middot; source line {{ r.source_row }}</span>
+      </div>
+      <a class="btn btn-sm {{ 'btn-success' if r.status == 'NEEDS_AMOUNT' and not finalized else 'btn-outline-secondary' }}" href="{{ url_for('mukululo_migration.needs_amount_row', row_id=r.id) }}">{{ 'Enter amount' if r.status == 'NEEDS_AMOUNT' and not finalized else 'Open' }}</a>
+    </div>
+    <div class="small text-muted mt-1">
+      Date {{ r.collection_date.strftime('%d %b %Y') }}{% if r.raw_date %} (written: <span class="text-body">{{ r.raw_date }}</span>){% endif %}
+      {% if r.status == 'RESOLVED' %} &middot; <span class="text-body">UGX {{ '{:,}'.format(r.amount) }}</span>{% endif %}
+    </div>
+    {% if r.raw_line %}<div class="small mt-1"><span class="text-muted">Book line:</span> <code style="white-space:normal">{{ r.raw_line }}</code></div>{% endif %}
+    {% if r.review_note %}<div class="small mt-1 text-warning-emphasis"><i class="bi bi-flag"></i> {{ r.review_note }}</div>{% endif %}
+    {% if r.status == 'EXCLUDED' %}<div class="small mt-1"><span class="text-muted">Excluded because:</span> {{ r.exclusion_reason }}</div>{% endif %}
+  </div>
+  {% else %}<div class="p-4 text-center text-muted">Nothing here.</div>{% endfor %}
+</div>
+{% endblock %}

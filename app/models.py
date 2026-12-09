@@ -576,6 +576,55 @@ class HistoricalBookEntry(db.Model):
         return self.contributor_id is not None
 
 
+class MukululoBookStaging(db.Model):
+    """TEMPORARY migration-stage holding row for a Mukululo book line whose amount
+    could not be read from the source workbook.
+
+    It is deliberately NOT a HistoricalBookEntry: those require a positive amount
+    and feed the strict-cutover statements, and nothing here may ever look like
+    money. A staging row has no amount until an Admin reads it off the physical
+    book; only then is it promoted (``entry_id``) into the normal historical
+    architecture. It is never counted in any total, report or statement.
+    """
+    __tablename__ = "mukululo_book_staging"
+
+    NEEDS_AMOUNT = "NEEDS_AMOUNT"
+    RESOLVED = "RESOLVED"
+    EXCLUDED = "EXCLUDED"
+
+    id = db.Column(db.Integer, primary_key=True)
+    source_page = db.Column(db.String(50), nullable=False)
+    source_row = db.Column(db.String(50), nullable=False)
+    collection_date = db.Column(db.Date, nullable=False)
+    raw_date = db.Column(db.String(60), nullable=True)
+    book_name = db.Column(db.String(200), nullable=False)             # exactly as transcribed
+    raw_line = db.Column(db.String(500), nullable=True)
+    review_note = db.Column(db.String(500), nullable=True)
+
+    batch_id = db.Column(db.Integer, db.ForeignKey("historical_book_batches.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=NEEDS_AMOUNT, index=True)
+    amount = db.Column(db.Integer, nullable=True)                       # only once an Admin supplies it
+    entry_id = db.Column(db.Integer, db.ForeignKey("historical_book_entries.id"), nullable=True)
+    resolved_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+    exclusion_reason = db.Column(db.String(500), nullable=True)
+    excluded_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    excluded_at = db.Column(db.DateTime, nullable=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    entry = db.relationship("HistoricalBookEntry", foreign_keys=[entry_id])
+    resolved_by = db.relationship("User", foreign_keys=[resolved_by_id])
+    excluded_by = db.relationship("User", foreign_keys=[excluded_by_id])
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    __table_args__ = (
+        CheckConstraint("amount IS NULL OR amount > 0", name="ck_book_staging_amount_positive"),
+        UniqueConstraint("source_page", "source_row", name="uq_book_staging_source"),
+    )
+
+
 class HistoricalBookAlias(db.Model):
     """An Admin-confirmed EXACT book-name -> contributor mapping, remembered
     for later identical labels. Only ever created by an explicit Admin

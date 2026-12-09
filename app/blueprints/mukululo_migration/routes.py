@@ -12,6 +12,7 @@ only: the service pins every query to Mukululo entries. No accounting figure
 is read or written.
 """
 import json
+from datetime import date
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -235,7 +236,8 @@ def import_book():
     except bw.WorkbookError as exc:
         flash(str(exc), "danger")
         return render_template("mukululo_migration/import.html", data=None)
-    payload = json.dumps({"rows": data.rows, "excluded": data.excluded})
+    payload = json.dumps({"rows": data.rows, "excluded": data.excluded,
+                          "no_amount": [{**r, "collection_date": r["collection_date"].isoformat()} for r in data.no_amount]})
     return render_template("mukululo_migration/import.html", data=data, summary=summary, payload=payload,
                            filename=upload.filename)
 
@@ -246,14 +248,87 @@ def import_book():
 def import_confirm():
     try:
         raw = json.loads(request.form.get("payload") or "{}")
-        data = bw.WorkbookData(rows=list(raw.get("rows") or []), excluded=dict(raw.get("excluded") or {}))
+        waiting = [{**r, "collection_date": date.fromisoformat(r["collection_date"])} for r in raw.get("no_amount") or []]
+        data = bw.WorkbookData(rows=list(raw.get("rows") or []), excluded=dict(raw.get("excluded") or {}),
+                               no_amount=waiting)
         summary = bw.import_data(data, current_user)
         db.session.commit()
     except (bw.WorkbookError, ValueError, TypeError) as exc:
         return _fail(exc, url_for("mukululo_migration.import_book"))
-    flash(f"Imported {summary['added']} new Mukululo row(s); {summary['skipped']} already present were skipped. "
-          "No contributor was matched or created.", "success")
+    waiting = summary.get("staged", 0)
+    flash(f"Imported {summary['added']} new Mukululo row(s); {summary['skipped']} already present were skipped."
+          + (f" {waiting} row(s) with no readable amount were kept under Needs Amount (no amount invented, not counted)."
+             if waiting else "")
+          + " No contributor was matched or created.", "success")
     return redirect(url_for("mukululo_migration.index"))
+
+
+# --- Needs Amount: rows whose amount could not be read -----------------------------------------
+
+@migration_bp.route("/needs-amount")
+@login_required
+@roles_required(*ADMIN)
+def needs_amount():
+    f = request.args.get("f") if request.args.get("f") in ("needs", "resolved", "excluded", "all") else "needs"
+    status = {"needs": mm.STAGING.NEEDS_AMOUNT, "resolved": mm.STAGING.RESOLVED, "excluded": mm.STAGING.EXCLUDED}.get(f)
+    return render_template("mukululo_migration/needs_amount.html", rows=mm.staging_rows(status), f=f,
+                           progress=mm.progress(), finalized=mm.is_finalized())
+
+
+@migration_bp.route("/needs-amount/<int:row_id>")
+@login_required
+@roles_required(*ADMIN)
+def needs_amount_row(row_id):
+    try:
+        row = mm.get_staging(row_id)
+    except mm.MigrationError as exc:
+        return _fail(exc, url_for("mukululo_migration.needs_amount"))
+    return render_template("mukululo_migration/needs_amount_row.html", row=row, finalized=mm.is_finalized(),
+                           amount=request.args.get("amount", ""), progress=mm.progress())
+
+
+@migration_bp.route("/needs-amount/<int:row_id>/resolve", methods=["POST"])
+@login_required
+@roles_required(*ADMIN)
+def needs_amount_resolve(row_id):
+    here = url_for("mukululo_migration.needs_amount_row", row_id=row_id)
+    try:
+        row = mm.resolve_amount(row_id, request.form.get("amount"), current_user, request.form.get("confirm") == "y")
+        db.session.commit()
+    except mm.MigrationError as exc:
+        return _fail(exc, here)
+    left = mm.progress()["unresolved_rows"]
+    flash(f'Source line {row.source_row} saved with UGX {row.amount:,}. "{row.book_name}" is now in the normal '
+          f"unmatched-name list (not matched to anyone). {left} row{'s' if left != 1 else ''} still need an amount.", "success")
+    return redirect(url_for("mukululo_migration.needs_amount") if left else url_for("mukululo_migration.index"))
+
+
+@migration_bp.route("/needs-amount/<int:row_id>/exclude", methods=["POST"])
+@login_required
+@roles_required(*ADMIN)
+def needs_amount_exclude(row_id):
+    here = url_for("mukululo_migration.needs_amount_row", row_id=row_id)
+    try:
+        row = mm.exclude_unresolved(row_id, request.form.get("reason"), current_user, request.form.get("confirm") == "y")
+        db.session.commit()
+    except mm.MigrationError as exc:
+        return _fail(exc, here)
+    flash(f"Source line {row.source_row} excluded with a recorded reason. It stays visible under Needs Amount "
+          "(Excluded) and in the migration history.", "success")
+    return redirect(url_for("mukululo_migration.needs_amount"))
+
+
+@migration_bp.route("/needs-amount/<int:row_id>/restore", methods=["POST"])
+@login_required
+@roles_required(*ADMIN)
+def needs_amount_restore(row_id):
+    try:
+        row = mm.restore_unresolved(row_id, current_user)
+        db.session.commit()
+    except mm.MigrationError as exc:
+        return _fail(exc, url_for("mukululo_migration.needs_amount", f="excluded"))
+    flash(f"Source line {row.source_row} is back under Needs Amount.", "success")
+    return redirect(url_for("mukululo_migration.needs_amount"))
 
 
 # --- final verification / finalize ----------------------------------------------------------------

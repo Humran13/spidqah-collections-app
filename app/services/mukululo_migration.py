@@ -21,6 +21,14 @@ module and its blueprint are the removable part: delete the blueprint
 registration and the screen is gone, the attribution, audit trail and
 contributor reports are unaffected.
 
+Rows whose amount could not be read from the source workbook are NOT lost and
+NOT invented: they wait in a temporary staging table ("Needs Amount") with every
+source detail intact and no amount, counted in nothing. An Admin reads the amount
+off the physical book and the row is then promoted into a normal historical
+entry (and so joins the unmatched-name pool), or - if it cannot be recovered -
+explicitly excluded with a reason. Finalization is blocked until none is left
+unresolved. Every step is audited and stays visible in the history.
+
 Audit: every attributed row gets a per-entry audit record (the existing
 mechanism) and every spelling-level decision gets one ``MukululoBookAssignment``
 record (assign / unassign / reassign, who, when, from -> to, rows, amount).
@@ -40,13 +48,20 @@ from app.models import (
     Contributor,
     HistoricalBookBatch,
     HistoricalBookEntry,
+    MukululoBookStaging,
     utcnow,
 )
 from app.services import historical_book as hb
 from app.services.audit import log_audit
 from app.services.settings import get_setting, set_setting
+from app.utils import parse_amount_ugx
 
 ENTITY = "MukululoBookAssignment"
+ENTITY_STAGING = "MukululoBookStaging"
+STAGING = MukululoBookStaging
+SOURCE_PAGE = "Book 2026"
+DEFAULT_BATCH_NAME = "Mukululo book migration"
+MIN_REASON = 5
 MATCH_SOURCE = "MIGRATION"
 FINALIZED_KEY = "mukululo_migration_finalized_at"
 FINALIZED_BY_KEY = "mukululo_migration_finalized_by"
@@ -209,6 +224,157 @@ def assigned_groups(contributor_id=None):
 
 
 # ---------------------------------------------------------------------------
+# Needs Amount: Mukululo rows whose amount could not be read (staging only)
+# ---------------------------------------------------------------------------
+
+def staging_counts():
+    """Counts only - a staging row carries no money and is in no total."""
+    by = dict(db.session.query(STAGING.status, func.count(STAGING.id)).group_by(STAGING.status).all())
+    needs = STAGING.NEEDS_AMOUNT
+    unresolved_names = (db.session.query(func.count(func.distinct(STAGING.book_name)))
+                        .filter(STAGING.status == needs).scalar() or 0)
+    waiting = {n for (n,) in db.session.query(STAGING.book_name).filter(STAGING.status == needs).distinct()}
+    present = ({n for (n,) in db.session.query(HistoricalBookEntry.book_name)
+                .filter(HistoricalBookEntry.collection_type == MUK, HistoricalBookEntry.book_name.in_(waiting)).distinct()}
+               if waiting else set())
+    only_here = len(waiting - present)
+    return {"unresolved_rows": by.get(needs, 0), "unresolved_names": unresolved_names,
+            "unresolved_names_only": only_here,
+            "resolved_rows": by.get(STAGING.RESOLVED, 0), "excluded_unresolved_rows": by.get(STAGING.EXCLUDED, 0)}
+
+
+def staging_rows(status=None):
+    query = STAGING.query
+    if status in (STAGING.NEEDS_AMOUNT, STAGING.RESOLVED, STAGING.EXCLUDED):
+        query = query.filter(STAGING.status == status)
+    return query.order_by(STAGING.collection_date, STAGING.id).all()
+
+
+def get_staging(row_id):
+    row = db.session.get(STAGING, row_id) if row_id else None
+    if row is None:
+        raise MigrationError("That unresolved row was not found.")
+    return row
+
+
+def stage_rows(rows, user, batch=None, source_page=SOURCE_PAGE):
+    """Park Mukululo lines that have no readable amount. Idempotent per source line.
+
+    ``rows`` are dicts with source_line, collection_date (date), book_name and
+    optional raw_date / raw_line / review_note. Nothing is invented and nothing
+    is counted: no amount is stored. Returns {"staged", "existing", "present"}.
+    """
+    out = {"staged": 0, "existing": 0, "present": 0}
+    for r in rows:
+        line = str(r["source_line"]).strip()
+        if STAGING.query.filter_by(source_page=source_page, source_row=line).first():
+            out["existing"] += 1
+            continue
+        if (HistoricalBookEntry.query.filter_by(source_page=source_page, source_row=line,
+                                                collection_type=MUK).first()):
+            out["present"] += 1          # already stored (e.g. entered by hand) - nothing to resolve
+            continue
+        row = STAGING(source_page=source_page, source_row=line, collection_date=r["collection_date"],
+                      raw_date=(r.get("raw_date") or None) and r["raw_date"][:60],
+                      book_name=" ".join(str(r["book_name"]).split())[:200],
+                      raw_line=(r.get("raw_line") or None) and r["raw_line"][:500],
+                      review_note=(r.get("review_note") or None) and r["review_note"][:500],
+                      batch_id=batch.id if batch is not None else None, status=STAGING.NEEDS_AMOUNT,
+                      created_by_id=user.id)
+        db.session.add(row)
+        db.session.flush()
+        log_audit(ENTITY_STAGING, row.id, AuditAction.CREATE,
+                  after={"event": "STAGED_NO_AMOUNT", "source_line": row.source_row, "book_name": row.book_name,
+                         "date": row.collection_date, "rows": 1, "amount": 0}, user=user)
+        out["staged"] += 1
+    return out
+
+
+def _require_needs_amount(row):
+    _require_open()
+    if row.status != STAGING.NEEDS_AMOUNT:
+        label = {STAGING.RESOLVED: "already resolved", STAGING.EXCLUDED: "excluded"}.get(row.status, row.status)
+        raise MigrationError(f"Source line {row.source_row} is {label}.")
+
+
+def resolve_amount(row_id, amount_text, user, confirm):
+    """An Admin read the amount off the physical book: promote the row into the
+    normal historical architecture. The exact raw name and every source detail
+    carry over; the row is NOT matched to anyone and no contributor is created."""
+    row = get_staging(row_id)
+    _require_needs_amount(row)
+    if not confirm:
+        raise MigrationError("Tick the confirmation box: the amount must be the one written in the physical book.")
+    try:
+        amount = parse_amount_ugx(amount_text)
+    except ValueError as exc:
+        raise MigrationError(f"Amount (UGX): {exc}.")
+    batch = db.session.get(HistoricalBookBatch, row.batch_id) if row.batch_id else None
+    if batch is None:
+        batch = HistoricalBookBatch.query.filter_by(name=DEFAULT_BATCH_NAME).first()
+    if batch is None:
+        batch = hb.create_batch(DEFAULT_BATCH_NAME, "Mukululo rows from the reviewed book workbook", user)
+    raw = {"source_page": row.source_page, "source_row": row.source_row, "collection_date": row.collection_date.isoformat(),
+           "collection_type": "MUKULULO", "book_name": row.book_name, "amount": amount, "raw_line": row.raw_line,
+           "raw_date": row.raw_date, "review_note": row.review_note}
+    try:
+        entry = hb.add_single_entry(batch, raw, user)
+    except hb.HistoricalBookError as exc:
+        raise MigrationError(str(exc))
+    row.status = STAGING.RESOLVED
+    row.amount = amount
+    row.entry_id = entry.id
+    row.batch_id = batch.id
+    row.resolved_by_id = user.id
+    row.resolved_at = utcnow()
+    log_audit(ENTITY_STAGING, row.id, AuditAction.EDIT,
+              before={"status": STAGING.NEEDS_AMOUNT, "amount": None},
+              after={"event": "RESOLVE_AMOUNT", "source_line": row.source_row, "book_name": row.book_name,
+                     "date": row.collection_date, "rows": 1, "amount": amount, "entry_id": entry.id}, user=user)
+    db.session.flush()
+    return row
+
+
+def exclude_unresolved(row_id, reason, user, confirm):
+    """The row cannot be recovered from the physical book. Never silent: a reason,
+    a confirmation and an audit record are required, and the row stays visible."""
+    row = get_staging(row_id)
+    _require_needs_amount(row)
+    reason = " ".join((reason or "").split())
+    if len(reason) < MIN_REASON:
+        raise MigrationError("Give a reason (at least a few words) for excluding an unresolved row.")
+    if len(reason) > 500:
+        raise MigrationError("The reason is too long (max 500 characters).")
+    if not confirm:
+        raise MigrationError("Tick the confirmation box to exclude this row.")
+    row.status = STAGING.EXCLUDED
+    row.exclusion_reason = reason
+    row.excluded_by_id = user.id
+    row.excluded_at = utcnow()
+    log_audit(ENTITY_STAGING, row.id, AuditAction.EDIT, before={"status": STAGING.NEEDS_AMOUNT},
+              after={"event": "EXCLUDE_UNRESOLVED", "source_line": row.source_row, "book_name": row.book_name,
+                     "date": row.collection_date, "rows": 1, "amount": 0}, reason=reason, user=user)
+    db.session.flush()
+    return row
+
+
+def restore_unresolved(row_id, user):
+    """Take an excluded unresolved row back to Needs Amount (audited)."""
+    row = get_staging(row_id)
+    _require_open()
+    if row.status != STAGING.EXCLUDED:
+        raise MigrationError(f"Source line {row.source_row} is not excluded.")
+    before_reason = row.exclusion_reason
+    row.status = STAGING.NEEDS_AMOUNT
+    row.exclusion_reason = row.excluded_by_id = row.excluded_at = None
+    log_audit(ENTITY_STAGING, row.id, AuditAction.EDIT, before={"status": STAGING.EXCLUDED, "reason": before_reason},
+              after={"event": "RESTORE_UNRESOLVED", "source_line": row.source_row, "book_name": row.book_name,
+                     "date": row.collection_date, "rows": 1, "amount": 0}, user=user)
+    db.session.flush()
+    return row
+
+
+# ---------------------------------------------------------------------------
 # Progress and verification (all aggregate queries)
 # ---------------------------------------------------------------------------
 
@@ -223,7 +389,9 @@ def progress():
                        .filter(HistoricalBookEntry.contributor_id.is_(None)).scalar() or 0)
     excluded = (db.session.query(func.count(HistoricalBookEntry.id), func.coalesce(func.sum(HistoricalBookEntry.amount), 0))
                 .filter(HistoricalBookEntry.collection_type == MUK, HistoricalBookEntry.excluded.is_(True)).one())
+    st = staging_counts()
     return {
+        **st,
         "names_total": names_total, "names_unmatched": names_unmatched, "names_matched": names_total - names_unmatched,
         "rows_total": n, "rows_matched": n - u, "rows_unmatched": u,
         "amount_total": int(amount), "amount_attributed": int(amount) - u_amt, "amount_unmatched": u_amt,
@@ -239,6 +407,12 @@ def verification():
     blockers, notes = [], []
     if p["rows_total"] == 0:
         blockers.append("There are no Mukululo book entries to migrate. Import the book data first.")
+    if p["unresolved_rows"]:
+        lines = ", ".join(r.source_row for r in staging_rows(STAGING.NEEDS_AMOUNT)[:12])
+        blockers.append(f"{p['unresolved_rows']} Mukululo row(s) still need an amount (source line {lines}"
+                        f"{', ...' if p['unresolved_rows'] > 12 else ''}). Enter the amount from the physical book, or "
+                        "exclude the row with a reason if it cannot be recovered. Names that appear only on these rows "
+                        "have not reached the matching list yet.")
     if p["names_unmatched"]:
         blockers.append(f"{p['names_unmatched']} raw name(s) ({p['rows_unmatched']} row(s), UGX {p['amount_unmatched']:,}) "
                         "are still unmatched. Assign them to a contributor, or exclude the row in Historical Records "
@@ -270,8 +444,12 @@ def verification():
         notes.append(f"Official Mukululo totals (UGX {official_total:,}) exceed the book detail attributed to "
                      f"contributors (UGX {official_attributed:,}) by UGX {official_total - official_attributed:,}. "
                      "That remainder stays unattributed - it is never assigned to anyone and no total changes.")
+    all_book_rows = db.session.query(func.count(HistoricalBookEntry.id)).filter(HistoricalBookEntry.collection_type == MUK).scalar() or 0
     return {**p, "difference": p["amount_total"] - p["amount_attributed"], "blockers": blockers, "notes": notes,
             "official_total": official_total, "official_attributed": official_attributed,
+            "official_remainder": official_total - official_attributed,
+            "source_rows": all_book_rows + p["unresolved_rows"] + p["excluded_unresolved_rows"],
+            "unresolved": staging_rows(STAGING.NEEDS_AMOUNT), "excluded_unresolved": staging_rows(STAGING.EXCLUDED),
             "batches": batches, "can_finalize": not blockers and not is_finalized(), "finalized_at": finalized_at()}
 
 
@@ -294,7 +472,8 @@ def finalize(user, confirm, note=None):
     log_audit(ENTITY, None, AuditAction.LOCK,
               after={"event": "FINALIZE", "names": v["names_total"], "rows": v["rows_total"],
                      "amount": v["amount_total"], "attributed": v["amount_attributed"],
-                     "excluded_rows": v["excluded_rows"], "note": (note or "")[:300]}, user=user)
+                     "excluded_rows": v["excluded_rows"], "unresolved_rows": v["unresolved_rows"],
+                     "excluded_unresolved_rows": v["excluded_unresolved_rows"], "note": (note or "")[:300]}, user=user)
     return v
 
 
@@ -440,5 +619,5 @@ def apply(plan, user, expected=None):
 
 def history(limit=200):
     """Spelling-level decisions, newest first."""
-    return (AuditLog.query.filter(AuditLog.entity_type == ENTITY).order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+    return (AuditLog.query.filter(AuditLog.entity_type.in_([ENTITY, ENTITY_STAGING])).order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
             .limit(limit).all())

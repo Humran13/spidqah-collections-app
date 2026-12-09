@@ -9,12 +9,18 @@
   {% for e in events %}
   <div class="p-3 border-bottom">
     <div class="d-flex flex-wrap justify-content-between gap-1">
-      <div><span class="badge {{ {'ASSIGN': 'badge-soft-ok', 'REASSIGN': 'badge-soft-warn', 'UNASSIGN': 'badge-soft-bad', 'FINALIZE': 'badge-soft-ok'}.get(e.after.get('event'), 'badge-soft-muted') }}">{{ e.after.get('event', e.action) }}</span>
+      <div><span class="badge {{ {'ASSIGN': 'badge-soft-ok', 'REASSIGN': 'badge-soft-warn', 'UNASSIGN': 'badge-soft-bad', 'FINALIZE': 'badge-soft-ok', 'RESOLVE_AMOUNT': 'badge-soft-ok', 'EXCLUDE_UNRESOLVED': 'badge-soft-bad', 'STAGED_NO_AMOUNT': 'badge-soft-warn', 'RESTORE_UNRESOLVED': 'badge-soft-warn'}.get(e.after.get('event'), 'badge-soft-muted') }}">{{ e.after.get('event', e.action) }}</span>
         <strong>{{ e.after.get('book_name', '') }}</strong></div>
       <div class="small text-muted">{{ e.when | localtime }} &middot; {{ e.user }}</div>
     </div>
     <div class="small text-muted">
       {% if e.after.get('event') == 'FINALIZE' %}{{ e.after.get('names') }} names &middot; {{ e.after.get('rows') }} rows &middot; UGX {{ '{:,}'.format(e.after.get('attributed') or 0) }} attributed
+        {% if e.after.get('unresolved_rows') is not none %}&middot; {{ e.after.get('unresolved_rows') }} unresolved &middot; {{ e.after.get('excluded_unresolved_rows') }} excluded unresolved{% endif %}
+      {% elif e.after.get('source_line') is not none %}source line {{ e.after.get('source_line') }}
+        {% if e.after.get('event') == 'RESOLVE_AMOUNT' %}&middot; amount set to <strong class="text-body">UGX {{ '{:,}'.format(e.after.get('amount') or 0) }}</strong>
+        {% elif e.after.get('event') == 'STAGED_NO_AMOUNT' %}&middot; no readable amount - kept, not counted
+        {% elif e.after.get('event') == 'EXCLUDE_UNRESOLVED' %}&middot; excluded - reason: <span class="text-body">{{ e.reason }}</span>
+        {% elif e.after.get('event') == 'RESTORE_UNRESOLVED' %}&middot; back to Needs Amount{% endif %}
       {% else %}
       {% if e.before %}from <strong class="text-body">{{ e.before.get('contributor') }}</strong>{% endif %}
       {% if e.after.get('contributor') %} to <strong class="text-body">{{ e.after.get('contributor') }}</strong>{% endif %}

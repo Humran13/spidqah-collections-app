@@ -24,6 +24,7 @@
 {% endblock %}
 {% block content %}
 {% call page_head('Mukululo Book Migration', 'One-time matching of old Mukululo book names to existing contributors. Attribution only - no total changes.') %}
+  <a class="btn {{ 'btn-warning' if progress.unresolved_rows else 'btn-outline-secondary' }}" id="needs-amount-btn" href="{{ url_for('mukululo_migration.needs_amount') }}"><i class="bi bi-question-circle"></i> Needs Amount ({{ progress.unresolved_rows }})</a>
   <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.assigned') }}"><i class="bi bi-list-check"></i> Assigned names</a>
   <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.history') }}"><i class="bi bi-clock-history"></i> History</a>
   {% if not finalized %}<a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.import_book') }}"><i class="bi bi-upload"></i> Import book data</a>{% endif %}
@@ -43,7 +44,12 @@
     <div class="small text-muted">{{ progress.rows_unmatched }} remaining</div></div></div>
   <div class="card"><div class="card-body py-2"><div class="stat-label">Amount attributed</div><div class="fs-5 fw-bold num">{{ progress.amount_attributed | ugx }}</div>
     <div class="small text-muted">{{ progress.amount_unmatched | ugx }} remaining</div></div></div>
+  <div class="card {{ 'border-warning' if progress.unresolved_rows }}"><div class="card-body py-2"><div class="stat-label">Rows needing an amount</div><div class="fs-4 fw-bold" id="unresolved-rows">{{ progress.unresolved_rows }}</div>
+    <div class="small"><a href="{{ url_for('mukululo_migration.needs_amount') }}">{{ 'Resolve them' if progress.unresolved_rows else 'None outstanding' }}</a></div></div></div>
 </div>
+{% if progress.unresolved_rows %}
+<div class="alert alert-warning small" id="needs-amount-alert"><strong>{{ progress.unresolved_rows }} Mukululo book row(s) still need an amount</strong> and are not yet in the matching list{% if progress.unresolved_names_only %} ({{ progress.unresolved_names_only }} name(s) appear only on them){% endif %}. "Unmatched names = 0" does <em>not</em> mean the migration is complete. <a href="{{ url_for('mukululo_migration.needs_amount') }}">Open Needs Amount</a>.</div>
+{% endif %}
 
 <div class="mig-selected {{ 'has' if selected }}" id="selected-bar">
   {% if selected %}
