@@ -77,9 +77,16 @@ separately, with cash awaiting banking before -> after.
 ### Banking effects
 * `awaiting_banking(MUKULULO)`, the pooled overall awaiting-banking figure, the
   dashboard cards, Banking > Monthly ("Mukululo Cash Used") and the Awaiting
-  Banking report all subtract ACTIVE unbanked uses. A deposit larger than what
-  remains is refused by the existing deposit check (override with a reason is
-  the pre-existing escape hatch and is flagged on the deposit).
+  Banking report all subtract ACTIVE unbanked uses.
+* **Hard deposit ceiling.** Once Mukululo cash has been spent by an ACTIVE
+  unbanked use it cannot be banked again. A Mukululo deposit above what is left
+  is refused server-side with *"Only UGX X of Mukululo cash is currently
+  available to bank. UGX Y has already been used."* and **no override is
+  offered or honoured**, nothing is written. The deposit override remains only
+  as a soft correction for other cases (Friday/Sunday, or Mukululo with no
+  active unbanked use). Banked uses and historical-link uses never reduce
+  deposit capacity. If a use was entered in error: void it (with a reason),
+  which restores the cash, then record the correct deposit.
 * A **back-dated** deposit also cannot bank cash spent on a later date.
 * Banked uses use the existing bank-adjustment mechanism (no parallel ledger).
   Bank adjustments are an immutable ledger, so a void adds the opposite

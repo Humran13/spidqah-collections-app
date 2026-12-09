@@ -44,6 +44,21 @@ def deposit_available(fund: FundType, deposit_date: date) -> int:
     return available
 
 
+def deposit_hard_limit(fund: FundType, deposit_date: date) -> int:
+    """Mukululo cash already SPENT by an ACTIVE unbanked Mukululo use.
+
+    A non-zero value makes ``deposit_available`` a hard physical ceiling: the
+    deposit override may excuse a soft ledger/records mismatch, but it can
+    never bank cash the ledger says has been spent. (Banked uses and
+    historical-link uses never appear here: they take no unbanked cash.)
+    The correction path is to void the use, which restores the cash.
+    ``deposit_date`` is accepted for symmetry with ``deposit_available``;
+    the all-time figure is used so back-dating cannot slip past the limit."""
+    if fund != FundType.MUKULULO:
+        return 0
+    return unbanked_used_total()
+
+
 def deposits_into_account_total(bank_account_id: int, upto: date = None) -> int:
     q = BankDeposit.query.filter(BankDeposit.bank_account_id == bank_account_id)
     if upto is not None:

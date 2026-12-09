@@ -35,7 +35,7 @@ from app.models import (
     TransactionStatus,
 )
 from app.services import mukululo_fund as mf
-from app.services.banking import awaiting_banking, estimated_balance
+from app.services.banking import awaiting_banking, deposit_available, deposit_hard_limit, estimated_balance
 from app.services.mukululo_statement import build_statement_for
 from app.services.pooled_cash import (
     month_adjusted_remaining,
@@ -158,7 +158,7 @@ class TestUnbankedCashUse:
         acc = mukululo_account()
         data = {"deposit_date": "2026-12-09", "fund": "MUKULULO", "bank_account_id": acc.id, "amount": "800,000"}
         resp = client.post("/banking/deposits/new", data=data)
-        assert b"exceeds the UGX 700,000 currently awaiting banking" in resp.data
+        assert b"Only UGX 700,000 of Mukululo cash is currently available to bank" in resp.data
         assert BankDeposit.query.filter_by(amount=800_000).count() == 0
         data["amount"] = "700,000"
         assert client.post("/banking/deposits/new", data=data).status_code == 302
@@ -170,7 +170,7 @@ class TestUnbankedCashUse:
         data = {"deposit_date": "2026-12-02", "fund": "MUKULULO", "bank_account_id": mukululo_account().id,
                 "amount": "800,000"}
         resp = client.post("/banking/deposits/new", data=data)
-        assert b"currently awaiting banking" in resp.data and BankDeposit.query.filter_by(amount=800_000).count() == 0
+        assert b"of Mukululo cash is currently available to bank" in resp.data and BankDeposit.query.filter_by(amount=800_000).count() == 0
 
     def test_cannot_pay_more_unbanked_cash_than_exists(self, db, admin_user, world):
         with pytest.raises(mf.DisbursementError) as e:
@@ -210,7 +210,7 @@ class TestBankedFundsUse:
     def test_does_not_reduce_cash_awaiting_banking_but_reduces_available_fund(self, db, admin_user, world):
         before = (awaiting_banking(FundType.MUKULULO), overall_awaiting_banking())
         record(db, admin_user, 150_000, [banked(150_000, mukululo_account())])
-        assert (awaiting_banking(FundType.MUKULULO), overall_awaiting_banking()) == before == (900_000, 900_000)
+        assert (awaiting_banking(FundType.MUKULULO), overall_awaiting_banking()) == before
         assert mf.available_balance() == 1_350_000
 
     def test_posts_a_normal_bank_adjustment_and_reduces_the_account_estimate(self, db, admin_user, world):
@@ -584,3 +584,211 @@ class TestPagesAndPermissions:
         assert "Not recorded" in client.get(f"/mukululo-use/{row.id}").data.decode()
         void(db, admin_user, row)
         assert row.status == TransactionStatus.VOID and BankAdjustment.query.count() == 0
+
+
+# --- HARD physical-cash ceiling: the deposit override cannot bank cash an active unbanked use has spent ------------------------------
+
+HARD_MSG = "Only UGX {} of Mukululo cash is currently available to bank. UGX {} has already been used."
+
+
+def post_deposit(client, amount, d="2026-12-09", fund_="MUKULULO", override=False, reason="", account=None):
+    data = {"deposit_date": d, "fund": fund_, "bank_account_id": (account or mukululo_account()).id,
+            "amount": f"{amount:,}"}
+    if override:
+        data.update({"override": "y", "override_reason": reason or "trying to bank it anyway"})
+    return client.post("/banking/deposits/new", data=data)
+
+
+def ledger_counts():
+    return (BankDeposit.query.count(), BankAdjustment.query.count(), AuditLog.query.count())
+
+
+@pytest.fixture()
+def brief(db, admin_user, alice):
+    """Collected 500,000 (Mukululo); an unbanked use of 200,000 has been recorded."""
+    give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+    return record(db, admin_user, 200_000, [unbanked(200_000)])
+
+
+class TestDepositHardCeiling:
+    def test_max_deposit_is_300k_when_500k_collected_and_200k_used(self, db, brief):
+        assert awaiting_banking(FundType.MUKULULO) == 300_000
+        assert deposit_available(FundType.MUKULULO, date(2026, 12, 9)) == 300_000
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 200_000
+
+    def test_a_normal_deposit_of_exactly_300k_succeeds(self, client, db, admin_user, brief):
+        login(client, "admin1")
+        assert post_deposit(client, 300_000).status_code == 302
+        assert BankDeposit.query.filter_by(amount=300_000).one().exceeds_available is False
+        assert awaiting_banking(FundType.MUKULULO) == 0
+
+    @pytest.mark.parametrize("amount", [300_001, 400_000, 500_000])
+    def test_a_deposit_above_300k_is_rejected_with_the_concise_message(self, client, db, admin_user, brief, amount):
+        login(client, "admin1")
+        resp = post_deposit(client, amount)
+        assert resp.status_code == 200
+        assert HARD_MSG.format("300,000", "200,000") in resp.data.decode()
+
+    @pytest.mark.parametrize("amount", [300_001, 500_000])
+    def test_the_override_cannot_bypass_the_hard_ceiling(self, client, db, admin_user, brief, amount):
+        login(client, "admin1")
+        resp = post_deposit(client, amount, override=True, reason="bank everything please")
+        assert resp.status_code == 200 and HARD_MSG.format("300,000", "200,000") in resp.data.decode()
+        assert BankDeposit.query.filter(BankDeposit.amount == amount).count() == 0
+        assert awaiting_banking(FundType.MUKULULO) == 300_000
+
+    def test_the_override_is_not_even_offered_on_a_hard_limit_failure(self, client, db, admin_user, brief):
+        login(client, "admin1")
+        html = post_deposit(client, 500_000, override=True).data.decode()
+        assert 'name="override"' not in html and 'name="override_reason"' not in html
+        assert "tick override" not in html.lower()
+        # ... while the ordinary form still has it
+        assert 'name="override"' in client.get("/banking/deposits/new").data.decode()
+
+    def test_a_rejected_deposit_writes_nothing(self, client, db, admin_user, brief):
+        login(client, "admin1")
+        before = ledger_counts()
+        post_deposit(client, 500_000, override=True)
+        post_deposit(client, 300_001)
+        assert ledger_counts() == before
+
+    def test_data_entry_cannot_bypass_it_either(self, client, db, data_entry_user, brief):
+        login(client, "dataentry1")
+        before = ledger_counts()
+        resp = post_deposit(client, 500_000, override=True)
+        assert HARD_MSG.format("300,000", "200,000") in resp.data.decode() and ledger_counts() == before
+
+    def test_the_ceiling_holds_for_a_backdated_deposit(self, client, db, admin_user, brief):
+        login(client, "admin1")
+        resp = post_deposit(client, 500_000, d="2026-12-05", override=True)       # use was dated 8 Dec, deposit 5 Dec
+        assert resp.status_code == 200 and BankDeposit.query.count() == 0
+
+    def test_friday_sunday_cash_cannot_make_up_the_difference(self, client, db, admin_user, alice, brief):
+        give(db, admin_user, alice, date(2026, 12, 6), 5_000_000, t=CollectionType.FRIDAY)
+        login(client, "admin1")
+        assert awaiting_banking(FundType.MUKULULO) == 300_000
+        resp = post_deposit(client, 500_000, override=True)
+        assert HARD_MSG.format("300,000", "200,000") in resp.data.decode() and BankDeposit.query.count() == 0
+        # and the Friday/Sunday pile is unaffected by the Mukululo use and still banks normally
+        assert awaiting_banking(FundType.FRIDAY_SUNDAY) == 5_000_000
+        fs = BankAccount.query.filter_by(fund_type=FundType.FRIDAY_SUNDAY).one()
+        assert post_deposit(client, 5_000_000, fund_="FRIDAY_SUNDAY", account=fs).status_code == 302
+        assert awaiting_banking(FundType.MUKULULO) == 300_000
+
+    def test_when_everything_is_used_nothing_at_all_can_be_banked(self, client, db, admin_user, alice):
+        give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+        record(db, admin_user, 500_000, [unbanked(500_000)])
+        login(client, "admin1")
+        resp = post_deposit(client, 1, override=True)
+        assert HARD_MSG.format("0", "500,000") in resp.data.decode() and BankDeposit.query.count() == 0
+
+    def test_the_override_still_works_for_other_legitimate_cases(self, client, db, admin_user, alice):
+        # Friday/Sunday: no Mukululo use can touch it, so the soft override is unchanged.
+        give(db, admin_user, alice, date(2026, 12, 6), 100_000, t=CollectionType.FRIDAY)
+        fs = BankAccount.query.filter_by(fund_type=FundType.FRIDAY_SUNDAY).one()
+        login(client, "admin1")
+        assert b"exceeds the UGX 100,000" in post_deposit(client, 150_000, fund_="FRIDAY_SUNDAY", account=fs).data
+        assert post_deposit(client, 150_000, fund_="FRIDAY_SUNDAY", override=True, reason="late entry", account=fs).status_code == 302
+        assert BankDeposit.query.one().exceeds_available is True
+        # Mukululo with NO active unbanked use: also unchanged (soft override, flagged on the deposit)
+        give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 0
+        assert post_deposit(client, 600_000, override=True, reason="late entry").status_code == 302
+        assert BankDeposit.query.filter_by(fund=FundType.MUKULULO).one().exceeds_available is True
+
+    def test_only_an_active_use_counts_so_the_void_path_reopens_the_override(self, client, db, admin_user, alice):
+        give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+        row = record(db, admin_user, 200_000, [unbanked(200_000)])
+        void(db, admin_user, row)
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 0
+
+
+class TestOtherSourcesDoNotShrinkDepositCapacity:
+    def test_prebank_recorded_use_does_not_subtract_bankable_cash_twice(self, client, db, admin_user, world, movement):
+        before = (awaiting_banking(FundType.MUKULULO), deposit_available(FundType.MUKULULO, date(2026, 12, 9)))
+        record(db, admin_user, 400_000, [recorded(400_000, movement)])
+        assert (awaiting_banking(FundType.MUKULULO), deposit_available(FundType.MUKULULO, date(2026, 12, 9))) == before
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 0          # no spent unbanked cash
+        login(client, "admin1")
+        assert post_deposit(client, before[1]).status_code == 302                    # the FULL figure is still bankable
+        assert BankDeposit.query.filter_by(amount=before[1]).one().exceeds_available is False
+
+    def test_prebank_use_does_not_turn_the_soft_override_into_a_hard_limit(self, client, db, admin_user, world, movement):
+        record(db, admin_user, 400_000, [recorded(400_000, movement)])
+        login(client, "admin1")
+        assert b"Only UGX" not in post_deposit(client, 1_000_000).data              # ordinary soft warning, not the hard one
+        assert post_deposit(client, 1_000_000, override=True, reason="late entry").status_code == 302
+
+    def test_banked_use_does_not_affect_awaiting_banking_deposit_capacity(self, client, db, admin_user, world):
+        record(db, admin_user, 150_000, [banked(150_000, mukululo_account())])
+        assert deposit_available(FundType.MUKULULO, date(2026, 12, 9)) == awaiting_banking(FundType.MUKULULO) == 900_000
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 0
+        login(client, "admin1")
+        assert post_deposit(client, 900_000).status_code == 302
+
+    def test_in_a_split_only_the_unbanked_part_reduces_capacity(self, db, admin_user, world):
+        record(db, admin_user, 500_000, [unbanked(200_000), banked(300_000, mukululo_account())])
+        assert deposit_available(FundType.MUKULULO, date(2026, 12, 9)) == 700_000
+        assert deposit_hard_limit(FundType.MUKULULO, date(2026, 12, 9)) == 200_000
+
+
+class TestVoidRestoresDepositCapacity:
+    def test_voiding_an_unbanked_use_restores_fund_cash_and_deposit_capacity(self, client, db, admin_user, alice):
+        give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+        row = record(db, admin_user, 200_000, [unbanked(200_000)])
+        login(client, "admin1")
+        assert HARD_MSG.format("300,000", "200,000") in post_deposit(client, 500_000, override=True).data.decode()
+        assert mf.available_balance() == 300_000
+        void(db, admin_user, row)
+        assert mf.available_balance() == 500_000
+        assert awaiting_banking(FundType.MUKULULO) == 500_000
+        assert deposit_available(FundType.MUKULULO, date(2026, 12, 9)) == 500_000
+        assert post_deposit(client, 500_000).status_code == 302                      # the full 500,000 now banks normally
+        assert BankDeposit.query.filter_by(amount=500_000).one().exceeds_available is False
+
+    def test_a_void_cannot_be_used_after_the_cash_was_banked_in_a_way_that_overdraws(self, client, db, admin_user, alice):
+        # Deposit the 300,000 left, then void the use: 200,000 becomes bankable again, never more.
+        give(db, admin_user, alice, date(2026, 12, 5), 500_000)
+        row = record(db, admin_user, 200_000, [unbanked(200_000)])
+        login(client, "admin1")
+        assert post_deposit(client, 300_000).status_code == 302
+        void(db, admin_user, row)
+        assert awaiting_banking(FundType.MUKULULO) == 200_000
+        assert post_deposit(client, 200_001).status_code == 200 and BankDeposit.query.count() == 1
+        assert post_deposit(client, 200_000).status_code == 302
+        assert sum(d.amount for d in BankDeposit.query.all()) == 500_000
+
+
+class TestHardCeilingKeepsAccountingUntouched:
+    def test_rejected_attempts_leave_every_figure_identical(self, client, db, admin_user, brief, alice):
+        db.session.add(CollectionSession(date=date(2026, 12, 5), mukululo_system_total=500_000, friday_system_total=0,
+                                         sunday_system_total=0, physical_cash_counted=500_000, difference=0,
+                                         created_by_id=admin_user.id))
+        db.session.commit()
+        login(client, "admin1")
+        st0, before = build_statement_for(alice, *Y), fingerprint(client)
+        post_deposit(client, 500_000, override=True)
+        post_deposit(client, 300_001)
+        st1, after = build_statement_for(alice, *Y), fingerprint(client)
+        assert after == before                                  # official totals, close, daily recon, bank recon, deposits ...
+        assert (st0.total, st0.count) == (st1.total, st1.count) == (500_000, 1)
+
+    def test_an_accepted_deposit_changes_only_deposits_and_the_bank_estimate(self, client, db, admin_user, brief, alice):
+        login(client, "admin1")
+        before, st0 = fingerprint(client), build_statement_for(alice, *Y)
+        post_deposit(client, 300_000)
+        after, st1 = fingerprint(client), build_statement_for(alice, *Y)
+        for key in ("txns", "official", "official_months", "collected", "sessions", "daily_recon", "monthly", "movements"):
+            assert after[key] == before[key], key
+        assert (st0.total, st0.count) == (st1.total, st1.count)
+
+    def test_bank_reconciliation_stays_correct_after_a_ceiling_limited_deposit(self, client, db, admin_user, brief):
+        login(client, "admin1")
+        acc = mukululo_account()
+        post_deposit(client, 500_000, override=True)             # rejected
+        post_deposit(client, 300_000)                             # accepted
+        resp = client.post("/banking/reconciliation/new", data={
+            "bank_account_id": acc.id, "balance_date": "2026-12-09", "actual_balance": "300,000"})
+        assert resp.status_code == 302
+        r = BankReconciliation.query.one()
+        assert (r.estimated_balance_snapshot, r.difference, r.status) == (300_000, 0, ReconciliationStatus.RECONCILED)

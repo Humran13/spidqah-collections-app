@@ -18,8 +18,10 @@
           {{ field(form.reference) }}
           {{ field(form.slip_reference) }}
           {{ field(form.notes) }}
+          {% if not hard_limit %}
           {{ field(form.override) }}
           {{ field(form.override_reason) }}
+          {% endif %}
           <button type="submit" class="btn btn-success btn-lg w-100">Save deposit</button>
         </form>
       </div>

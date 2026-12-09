@@ -17,7 +17,7 @@ from app.models import (
     HistoricalCashMovement,
     TransactionStatus,
 )
-from app.services.banking import awaiting_banking, deposit_available, estimated_balance
+from app.services.banking import awaiting_banking, deposit_available, deposit_hard_limit, estimated_balance
 from app.services.totals import month_official_fund_total
 from app.services.pooled_cash import (
     month_gross_pooled, month_historical_issued, month_pooled_deposited, month_adjusted_remaining,
@@ -78,6 +78,18 @@ def new_deposit():
         fund = FundType[form.fund.data]
         available = deposit_available(fund, form.deposit_date.data)
         exceeds = amount > available
+
+        spent = deposit_hard_limit(fund, form.deposit_date.data)
+        if exceeds and spent > 0:
+            # HARD physical-cash limit: the override must not bank Mukululo
+            # cash already spent by an active unbanked use. Nothing is written.
+            bankable = max(0, available)
+            flash(
+                f"Only UGX {bankable:,} of Mukululo cash is currently available to bank. "
+                f"UGX {spent:,} has already been used. If that use was a mistake, void it first.",
+                "danger",
+            )
+            return render_template("banking/deposit_form.html", form=form, hard_limit=True, available=bankable)
 
         if exceeds and not form.override.data:
             flash(
