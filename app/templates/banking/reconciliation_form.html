@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('banking.reconciliation_list') %}{% set back_label = "Reconciliation history" %}
 {% from "_macros.html" import field %}
 {% block title %}Bank Reconciliation{% endblock %}
 {% block content %}

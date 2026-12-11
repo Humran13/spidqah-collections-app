@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('historical.batch_detail', batch_id=batch.id) %}{% set back_label = "Batch" %}
 {% from "_macros.html" import page_head %}
 {% block title %}{{ 'Edit entry' if entry else 'Add entry' }}{% endblock %}
 {% block content %}
 {% call page_head('Edit entry' if entry else 'Add entry', batch.name) %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}"><i class="bi bi-arrow-left"></i> Batch</a>
 {% endcall %}
 <div class="card" style="max-width: 640px;">
   <div class="card-body">

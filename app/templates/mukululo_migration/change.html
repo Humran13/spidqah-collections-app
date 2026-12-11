@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.assigned') %}{% set back_label = "Assigned names" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Reassign book name{% endblock %}
 {% block content %}

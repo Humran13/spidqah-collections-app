@@ -1,11 +1,11 @@
 {% extends "base.html" %}
+{% set back_url = url_for('historical.index') %}{% set back_label = "Book Import" %}
 {% from "_macros.html" import page_head %}
 {% block title %}{{ batch.name }}{% endblock %}
 {% set next_url = request.full_path.rstrip('?') %}
 {% set flag_labels = {'CUTOVER': 'On/after go-live', 'POSSIBLE_DUPLICATE': 'Possible duplicate', 'OVERLAPS_BACKENTRY': 'Back-entry exists (not used in statements)'} %}
 {% block content %}
 {% call page_head(batch.name, batch.description) %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('historical.index') }}"><i class="bi bi-arrow-left"></i> Batches</a>
   {% if not batch.is_finalized %}
     <a class="btn btn-outline-secondary" href="{{ url_for('historical.import_rows', batch_id=batch.id) }}"><i class="bi bi-upload"></i> Import</a>
     <a class="btn btn-outline-secondary" href="{{ url_for('historical.new_entry', batch_id=batch.id) }}"><i class="bi bi-plus-lg"></i> Add row</a>

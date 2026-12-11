@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('admin.historical_totals_list') %}{% set back_label = "Historical totals" %}
 {% from "_macros.html" import field %}
 {% block title %}Historical Official Total{% endblock %}
 {% block content %}

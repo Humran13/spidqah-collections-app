@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% set back_url = url_for('contributors.profile', contributor_id=contributor.id, year=year or start.year) %}{% set back_label = "Profile" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Mukululo Statement &middot; {{ contributor.name }}{% endblock %}
 {% block content %}
 <div class="no-print">
   {% call page_head('Mukululo Statement', contributor.name) %}
-    <a class="btn btn-outline-secondary" href="{{ url_for('contributors.profile', contributor_id=contributor.id, year=year or start.year) }}"><i class="bi bi-arrow-left"></i> Profile</a>
     <button class="btn btn-outline-success" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
     <a class="btn btn-success" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf"></i> Export PDF</a>
   {% endcall %}

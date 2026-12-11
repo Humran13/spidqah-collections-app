@@ -66,6 +66,8 @@ h1.h4, .page-title {
 }
 .page-head > :first-child { min-width: 0; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.back-bar { margin: 0 0 0.75rem; }
+.btn-back { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.5rem; padding: 0.3rem 0.9rem; font-weight: 600; }
 .eyebrow {
   text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; font-weight: 600; color: var(--sp-muted);
 }

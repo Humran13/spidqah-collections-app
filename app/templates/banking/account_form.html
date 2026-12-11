@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('banking.overview') %}{% set back_label = "Banking" %}
 {% from "_macros.html" import field %}
 {% block title %}Edit Bank Account{% endblock %}
 {% block content %}

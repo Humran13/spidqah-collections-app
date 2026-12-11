@@ -1,11 +1,11 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.needs_amount') %}{% set back_label = "Needs Amount" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Source line {{ row.source_row }} - Needs Amount{% endblock %}
 {% block head %}<style>#resolve-form .form-check-input, #exclude-form .form-check-input { width: 1.5rem; height: 1.5rem; margin-top: .1rem; flex: none; }
 #resolve-form .form-check, #exclude-form .form-check { display: flex; gap: .6rem; align-items: flex-start; padding-left: 0; }</style>{% endblock %}
 {% block content %}
 {% call page_head('Source line ' ~ row.source_row, 'A Mukululo book line with no readable amount.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.needs_amount') }}"><i class="bi bi-arrow-left"></i> Needs Amount</a>
 {% endcall %}
 
 <div class="card mb-3" id="row-detail"><div class="card-body">

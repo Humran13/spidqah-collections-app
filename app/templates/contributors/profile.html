@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('contributors.list_contributors') %}{% set back_label = "Contributors" %}
 {% block title %}{{ contributor.name }}{% endblock %}
 
 {% macro entry_actions(t) -%}

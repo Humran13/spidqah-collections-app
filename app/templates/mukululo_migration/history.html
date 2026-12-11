@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.index') %}{% set back_label = "Matching" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Migration history{% endblock %}
 {% block content %}
 {% call page_head('Migration history', 'Every spelling-level decision: who, when, from, to. The full per-row trail is in the Audit Log.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
 {% endcall %}
 <div class="card">
   {% for e in events %}

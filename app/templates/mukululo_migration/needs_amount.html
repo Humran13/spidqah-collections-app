@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.index') %}{% set back_label = "Matching" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Needs Amount{% endblock %}
 {% block content %}
 {% call page_head('Needs Amount', 'Mukululo book lines whose amount could not be read. No amount is invented and none of these counts in any total until you enter the amount from the physical book.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
 {% endcall %}
 
 {% if finalized %}<div class="alert alert-success"><i class="bi bi-lock"></i> The migration is finalized and read-only.</div>{% endif %}

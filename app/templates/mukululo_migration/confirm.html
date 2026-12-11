@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = (url_for('mukululo_migration.index') if plan.action == 'assign' else url_for('mukululo_migration.assigned')) %}{% set back_label = "Previous step" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Confirm assignment{% endblock %}
 {% block content %}

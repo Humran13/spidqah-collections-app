@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('collections.entry') %}{% set back_label = "Collect" %}
 {% from "_macros.html" import field %}
 {% block title %}Historical Contributor Entry{% endblock %}
 {% block content %}

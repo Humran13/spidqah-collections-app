@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('collections.entry') %}{% set back_label = "Collect" %}
 {% from "_macros.html" import field, collect_tabs with context %}
 {% block title %}Daily Close{% endblock %}
 {% block content %}

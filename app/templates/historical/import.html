@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('historical.batch_detail', batch_id=batch.id) %}{% set back_label = "Batch" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Import &middot; {{ batch.name }}{% endblock %}
 {% block content %}
 {% call page_head('Import rows', batch.name) %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('historical.batch_detail', batch_id=batch.id) }}"><i class="bi bi-arrow-left"></i> Batch</a>
 {% endcall %}
 
 {% if not planned %}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.index') %}{% set back_label = "Matching" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Import Mukululo book data{% endblock %}
 {% block content %}
 {% call page_head('Import Mukululo book data', 'Reads the reviewed workbook\'s "Book Entries" sheet. Mukululo rows only. Contributors are never created or matched.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
 {% endcall %}
 {% if not data %}
 <div class="card"><div class="card-body">

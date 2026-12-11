@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set back_url = url_for('collections.history', date=txn.date.isoformat()) %}{% set back_label = "Entries" %}
 {% from "_macros.html" import field %}
 {% block title %}Edit entry{% endblock %}
 {% block content %}

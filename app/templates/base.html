@@ -87,6 +87,12 @@
   {% endwith %}
   </div>
 
+  {% if back_url %}
+  <nav class="back-bar no-print" aria-label="Back navigation">
+    <a class="btn btn-outline-secondary btn-back" href="{{ back_url }}" data-back{% if back_label %} title="Back to {{ back_label }}" aria-label="Back to {{ back_label }}"{% endif %}><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+  </nav>
+  {% endif %}
+
   {% block content %}{% endblock %}
 </main>
 
@@ -108,6 +114,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{{ url_for('static', filename='js/pwa.js', v=asset_version) }}" defer></script>
+<script src="{{ url_for('static', filename='js/nav.js', v=asset_version) }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

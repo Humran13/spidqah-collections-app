@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo.index') %}{% set back_label = "Mukululo Use" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Add Use{% endblock %}
 {% block content %}
 {% call page_head('Add Use', 'Record Mukululo money used. Only collected money can be used.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.index') }}"><i class="bi bi-arrow-left"></i> History</a>
 {% endcall %}
 
 <div class="row g-3" style="max-width: 980px;">

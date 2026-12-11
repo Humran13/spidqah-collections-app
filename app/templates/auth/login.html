@@ -8,7 +8,7 @@
       <div class="card-body p-4">
         <h1 class="h3 mb-1 text-center">{{ org_name }}</h1>
         <p class="text-muted text-center mb-4">Collections App</p>
-        <form method="post">
+        <form method="post" data-no-warn>
           {{ form.hidden_tag() }}
           {{ field(form.username, autofocus=True) }}
           {{ field(form.password) }}

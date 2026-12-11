@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('historical.index') %}{% set back_label = "Book Import" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Remembered Matches{% endblock %}
 {% block content %}
 {% call page_head('Remembered matches', 'Exact book names confirmed by an Admin. They only pre-fill a suggestion.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('historical.index') }}"><i class="bi bi-arrow-left"></i> Book Import</a>
 {% endcall %}
 {% for a in aliases %}
 <div class="book-entry">

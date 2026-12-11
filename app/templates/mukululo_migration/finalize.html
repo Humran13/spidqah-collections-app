@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% set back_url = url_for('mukululo_migration.index') %}{% set back_label = "Matching" %}
 {% from "_macros.html" import page_head %}
 {% block title %}Verify &amp; finalize Mukululo migration{% endblock %}
 {% block content %}
 {% call page_head('Migration verification', 'Check the totals reconcile, then finalize. Finalizing deletes nothing and changes no accounting total.') %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo_migration.index') }}"><i class="bi bi-arrow-left"></i> Matching</a>
 {% endcall %}
 
 {% if v.finalized_at %}
