@@ -3,8 +3,12 @@
 A statement is built from exactly two sources, split STRUCTURALLY at the
 go-live (cutover) date, and never anything else:
 
-  PRE-GO-LIVE  (date <  go-live): ONLY FINALIZED, Admin-matched,
-     non-excluded historical BOOK entries of type MUKULULO. Ordinary
+  PRE-GO-LIVE  (date <  go-live): ONLY Admin-confirmed, non-excluded
+     historical BOOK entries of type MUKULULO. "Confirmed" means either the
+     entry's batch is FINALIZED, or the Admin assigned it through the Mukululo
+     migration (match_source MIGRATION). An assignment is therefore visible in
+     the contributor's reports the moment it is made - finalizing the migration
+     only verifies completeness and closes it. Ordinary
      ``ContributionTransaction`` rows dated before go-live (including
      historical back-entries) are NEVER read, so they cannot overlap or
      double-count with the book attribution of the locked official totals.
@@ -13,7 +17,8 @@ go-live (cutover) date, and never anything else:
 
 Each source query carries its own side of the boundary, so no
 contributor/date/amount de-duplication is needed or used. Friday and Sunday
-never appear. Unmatched, unfinalized or excluded book entries never appear.
+never appear. Unmatched, excluded, or unconfirmed (draft, not migration-assigned)
+book entries never appear.
 
 Reading/printing a statement writes nothing. Targets are presentation only.
 All lookups are bulk queries (no per-contributor queries).
@@ -41,6 +46,44 @@ from app.utils import to_local
 
 HISTORICAL_SOURCE = "Historical book"
 LIVE_SOURCE = "Live entry"
+MIGRATION_MATCH = "MIGRATION"   # == mukululo_migration.MATCH_SOURCE (kept here so reports never import the migration screen)
+FINALIZED_KEY = "mukululo_migration_finalized_at"
+
+
+def book_confirmed():
+    """SQL condition: a historical book entry whose attribution is confirmed.
+
+    Finalized batch, OR assigned by an Admin through the migration. Single
+    definition used by the statements, the contributor page and the audit view."""
+    return db.or_(HistoricalBookBatch.status == BookBatchStatus.FINALIZED,
+                  HistoricalBookEntry.match_source == MIGRATION_MATCH)
+
+
+def migration_open() -> bool:
+    """The migration screen is switched on and not finalized: assignments can still be managed."""
+    from flask import current_app
+    from app.services.settings import get_setting
+    return bool(current_app.config.get("MUKULULO_MIGRATION_ENABLED", True)) and not get_setting(FINALIZED_KEY)
+
+
+def migration_incomplete() -> bool:
+    """True while the one-time Mukululo book migration is in progress.
+
+    Reports generated now may still be missing contributions that have not been
+    assigned yet, so they are marked provisional. False once the migration is
+    finalized, switched off, or was never used."""
+    if not migration_open():
+        return False
+    from app.models import MukululoBookStaging
+    return bool(db.session.query(HistoricalBookEntry.id)
+                .filter(HistoricalBookEntry.collection_type == CollectionType.MUKULULO,
+                        HistoricalBookEntry.excluded.is_(False),
+                        HistoricalBookEntry.match_source == MIGRATION_MATCH).first()
+                or db.session.query(MukululoBookStaging.id).first())
+
+
+PROVISIONAL_NOTE = ("PROVISIONAL - the Mukululo book migration is not complete yet. Some historical book "
+                    "contributions may not be attributed to contributors, so this report may be missing amounts.")
 
 
 @dataclass
@@ -61,6 +104,7 @@ class ContributorStatement:
     end: date
     lines: List[StatementLine] = field(default_factory=list)
     target: Optional[dict] = None
+    provisional: bool = False       # generated while the book migration is still open
 
     @property
     def total(self) -> int:
@@ -148,9 +192,9 @@ def build_statements(start: date, end: date, contributor_ids=None, include_zero=
         tq = tq.filter(ContributionTransaction.contributor_id.in_(list(wanted)))
     transactions = tq.all()
 
-    # --- A. finalized, matched historical book entries: PRE-go-live only ---
+    # --- A. confirmed, matched historical book entries: PRE-go-live only ---
     bq = (HistoricalBookEntry.query.join(HistoricalBookBatch, HistoricalBookBatch.id == HistoricalBookEntry.batch_id)
-          .filter(HistoricalBookBatch.status == BookBatchStatus.FINALIZED,
+          .filter(book_confirmed(),
                   HistoricalBookEntry.excluded.is_(False),
                   HistoricalBookEntry.contributor_id.isnot(None),
                   HistoricalBookEntry.collection_type == CollectionType.MUKULULO,
@@ -189,11 +233,13 @@ def build_statements(start: date, end: date, contributor_ids=None, include_zero=
     contributors.sort(key=lambda c: (c.name.casefold(), c.id))
 
     targets = _targets_for(start, end, [c.id for c in contributors])
+    provisional = migration_incomplete()
 
     statements = []
     for c in contributors:
         st = ContributorStatement(contributor=c, start=start, end=end,
-                                  lines=sorted(lines.get(c.id, []), key=lambda l: (l.date, l.entered_on or date.min)))
+                                  lines=sorted(lines.get(c.id, []), key=lambda l: (l.date, l.entered_on or date.min)),
+                                  provisional=provisional)
         tgt = targets.get(c.id)
         if tgt is not None:
             st.target = _target_view(tgt, st.total)
@@ -226,7 +272,7 @@ def build_statement_for(contributor: Contributor, start: date, end: date):
         return result[0]
     # Inactive contributor with no activity: still render an (empty) statement.
     return ContributorStatement(contributor=contributor, start=start, end=end,
-                                lines=[], target=None)
+                                lines=[], target=None, provisional=migration_incomplete())
 
 
 # --- Optional annual target (presentation only; zero accounting effect) ----
@@ -235,13 +281,13 @@ def book_names_for(contributor_id: int):
     """The exact raw book spellings attributed to a contributor (Mukululo only), with totals.
 
     Permanent audit/detail view - it reads only the entries, so it keeps working
-    after the temporary migration screen is removed. ``pending`` counts rows whose
-    batch is not finalized yet (attributed, but not in statement totals)."""
+    after the temporary migration screen is removed. ``pending`` counts rows that are
+    attributed but not confirmed (not in statement totals) - a migration assignment is confirmed."""
     from sqlalchemy import case, func
     rows = (db.session.query(HistoricalBookEntry.book_name, func.count(HistoricalBookEntry.id),
                              func.sum(HistoricalBookEntry.amount), func.min(HistoricalBookEntry.collection_date),
                              func.max(HistoricalBookEntry.collection_date),
-                             func.sum(case((HistoricalBookBatch.status == BookBatchStatus.FINALIZED, 0), else_=1)))
+                             func.sum(case((book_confirmed(), 0), else_=1)))
             .join(HistoricalBookBatch, HistoricalBookBatch.id == HistoricalBookEntry.batch_id)
             .filter(HistoricalBookEntry.contributor_id == contributor_id, HistoricalBookEntry.excluded.is_(False),
                     HistoricalBookEntry.collection_type == CollectionType.MUKULULO)
@@ -254,3 +300,21 @@ def book_names_for(contributor_id: int):
 
 def get_target(contributor_id: int, year: int):
     return ContributorAnnualMukululoTarget.query.filter_by(contributor_id=contributor_id, year=year).first()
+
+
+def historical_entries(contributor_id: int, start: date = None, end: date = None):
+    """The contributor's confirmed pre-go-live book entries, oldest first.
+
+    Exactly the rows the statement counts (same ``book_confirmed`` rule and the
+    same go-live boundary), so this page and every report always agree."""
+    go_live = get_go_live_date()
+    q = (HistoricalBookEntry.query.join(HistoricalBookBatch, HistoricalBookBatch.id == HistoricalBookEntry.batch_id)
+         .filter(book_confirmed(), HistoricalBookEntry.excluded.is_(False),
+                 HistoricalBookEntry.contributor_id == contributor_id,
+                 HistoricalBookEntry.collection_type == CollectionType.MUKULULO,
+                 HistoricalBookEntry.collection_date < go_live))
+    if start:
+        q = q.filter(HistoricalBookEntry.collection_date >= start)
+    if end:
+        q = q.filter(HistoricalBookEntry.collection_date <= end)
+    return q.order_by(HistoricalBookEntry.collection_date, HistoricalBookEntry.id).all()

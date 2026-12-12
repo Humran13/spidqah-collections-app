@@ -8,6 +8,7 @@
     </div>
   </div>
 
+  {% if stmt.provisional %}{% include "reports/_provisional_notice.html" %}{% endif %}
   <div class="st-name">{{ stmt.contributor.name }}</div>
   <div class="st-period">Reporting period: {{ stmt.start.strftime('%d %b %Y') }}{% if stmt.start != stmt.end %} &ndash; {{ stmt.end.strftime('%d %b %Y') }}{% endif %}</div>
 

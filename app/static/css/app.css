@@ -462,3 +462,8 @@ h1.h4, .page-title {
   .st-table td, .st-table th { padding: 0.3rem 0.45rem; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* Provisional marking: reports made while the Mukululo book migration is still open. Prints too. */
+.provisional-notice { border: 1.5px solid #b45309; background: #fff7e6; color: #7a3a05; border-radius: 0.5rem;
+  padding: 0.55rem 0.8rem; margin: 0.75rem 0; font-size: 0.85rem; line-height: 1.35; }
+@media print { .provisional-notice { background: #fff; border: 1.5px solid #000; color: #000; } }

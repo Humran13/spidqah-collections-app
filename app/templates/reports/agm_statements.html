@@ -21,6 +21,7 @@
 {% endwith %}
 </div>
 
+{% if statements and statements[0].provisional %}<div class="no-print">{% include "reports/_provisional_notice.html" %}</div>{% endif %}
 {% if not show %}
 <div class="card">
   <div class="card-header d-flex justify-content-between flex-wrap gap-1">

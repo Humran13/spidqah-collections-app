@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% set back_url = url_for('contributors.profile', contributor_id=contributor.id, year=year) %}{% set back_label = "Profile" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Historical Book Contributions &middot; {{ contributor.name }}{% endblock %}
+{% block content %}
+{% call page_head('Historical Book Contributions', contributor.name) %}
+  <a class="btn btn-outline-success" href="{{ url_for('reports.mukululo_statement', contributor_id=contributor.id, year=year) if year else url_for('reports.mukululo_statement', contributor_id=contributor.id) }}"><i class="bi bi-file-earmark-text"></i> View report</a>
+{% endcall %}
+
+{% if provisional %}{% include "reports/_provisional_notice.html" %}{% endif %}
+
+<form method="get" class="d-flex gap-2 align-items-center mb-3">
+  <select name="year" class="form-select form-select-sm w-auto" onchange="this.form.submit()" aria-label="Year">
+    <option value="" {{ "selected" if not year }}>All years</option>
+    {% for y in range(2024, 2031) %}<option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>{% endfor %}
+  </select>
+</form>
+
+<div class="profile-summary mb-3" id="hb-summary">
+  <div class="card stat-card"><div class="card-body">
+    <div class="stat-label">Historical subtotal</div>
+    <div class="stat-value" id="hb-historical">{{ stmt.historical_total | ugx }}</div>
+    <div class="stat-sub" id="hb-count">{{ stmt.historical_count }} historical contribution{{ '' if stmt.historical_count == 1 else 's' }}</div>
+  </div></div>
+  <div class="card stat-card"><div class="card-body">
+    <div class="stat-label">Live subtotal</div>
+    <div class="stat-value" id="hb-live">{{ stmt.live_total | ugx }}</div>
+    <div class="stat-sub">{{ stmt.live_count }} live contribution{{ '' if stmt.live_count == 1 else 's' }}</div>
+  </div></div>
+  <div class="card stat-card"><div class="card-body">
+    <div class="stat-label">Combined total</div>
+    <div class="stat-value" id="hb-combined">{{ stmt.total | ugx }}</div>
+    <div class="stat-sub" id="hb-all-count">{{ stmt.count }} contribution{{ '' if stmt.count == 1 else 's' }} in total</div>
+  </div></div>
+</div>
+
+<h2 class="section-title">Matched book contributions</h2>
+<div class="card mb-3" id="hb-list">
+  <div class="d-none d-md-block table-responsive">
+    <table class="table mb-0 align-middle">
+      <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Raw book name</th><th>Book reference</th><th>Reported</th></tr></thead>
+      <tbody>
+        {% for e in entries %}
+        <tr><td class="text-nowrap">{{ e.collection_date.strftime('%d %b %Y') }}</td>
+            <td class="text-end text-nowrap">{{ e.amount | ugx }}</td>
+            <td><strong>{{ e.book_name }}</strong></td>
+            <td class="text-muted small">{{ e.source_page or '' }}{% if e.source_row %} r.{{ e.source_row }}{% endif %}</td>
+            <td class="text-nowrap text-muted small">{{ e.reported_date.strftime('%d %b %Y') if e.reported_date else '—' }}</td></tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-4">No confirmed historical book contributions{{ ' for ' ~ year if year }}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="d-md-none">
+    {% for e in entries %}
+    <div class="p-3 border-bottom">
+      <div class="d-flex justify-content-between gap-2"><strong>{{ e.collection_date.strftime('%d %b %Y') }}</strong><strong class="num">{{ e.amount | ugx }}</strong></div>
+      <div class="small" style="overflow-wrap:anywhere">{{ e.book_name }}</div>
+      <div class="small text-muted">{{ e.source_page or '' }}{% if e.source_row %} r.{{ e.source_row }}{% endif %}</div>
+    </div>
+    {% else %}<div class="p-4 text-center text-muted">No confirmed historical book contributions{{ ' for ' ~ year if year }}.</div>{% endfor %}
+  </div>
+</div>
+
+{% if book_names %}
+<div class="card mb-3" id="hb-names">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span>Book names attributed to this contributor <span class="text-muted fw-normal small">&middot; {{ book_names | length }}</span></span>
+    {% if can_manage %}<a class="btn btn-sm btn-outline-primary" id="hb-manage" href="{{ url_for('mukululo_migration.assigned', c=contributor.id) }}"><i class="bi bi-diagram-3"></i> Review / manage assignments</a>{% endif %}
+  </div>
+  <ul class="list-unstyled mb-0 px-3 py-2">
+    {% for n in book_names %}
+    <li class="d-flex flex-wrap justify-content-between gap-2 py-1 border-bottom">
+      <strong>{{ n.name }}</strong>
+      <span class="small text-muted">{{ n.rows }} entr{{ 'y' if n.rows == 1 else 'ies' }} &middot; {{ n.amount | ugx }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<p class="text-muted small">Historical book contributions are attribution detail only. They are included in this contributor's reports, but they never change the official collection totals, banking, cash balances or reconciliation.{% if not can_manage and book_names %} Assignments are closed once the migration is finalized.{% endif %}</p>
+{% endblock %}

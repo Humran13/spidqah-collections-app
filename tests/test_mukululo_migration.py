@@ -527,14 +527,14 @@ class TestContributorReports:
         shown = [int(x.replace(",", "")) for x in re.findall(r'<td class="num">UGX ([\d,]+)</td>', body)]
         assert sum(shown) == st.total and len(shown) == st.count
 
-    def test_before_finalization_attributed_rows_are_not_counted_only_flagged_for_the_admin(self, client, db, admin_user, book, people):
+    def test_confirmed_assignments_count_before_finalization_and_nothing_pending_is_flagged(self, client, db, admin_user, book, people):
+        # An Admin assignment is a confirmation: it shows in the reports at once (finalizing only closes the migration).
         assign(db, admin_user, ABBAS_NAMES, people["abbas"])
         st = build_statement_for(people["abbas"], *Y)
-        assert st.historical_total == 0 and st.total == LIVE_ABBAS               # strict: finalized book rows only
+        assert st.historical_total == ABBAS_AMOUNT and st.total == ABBAS_AMOUNT + LIVE_ABBAS
         login(client, "admin1")
         html = client.get(f"/contributors/{people['abbas'].id}?year=2026").data.decode()
-        assert 'id="pending-book-note"' in html and "8 attributed book contributions are awaiting" in html
-        assert "awaiting finalization" in html
+        assert 'id="pending-book-note"' not in html and "awaiting finalization" not in html
 
     def test_unmatched_book_rows_never_appear_on_any_statement(self, db, admin_user, book, people):
         assign(db, admin_user, ABBAS_NAMES, people["abbas"])
@@ -1103,8 +1103,10 @@ class TestNeedsAmount:
         db.session.commit()
         assert accounting(client) == before                                              # official totals, banking, use, Daily Close...
         after = stmts()
-        if step in ("stage", "resolve", "exclude", "assign"):
-            assert after == stmt_before                                                  # pre-finalization: nothing is counted
+        if step in ("stage", "resolve", "exclude"):
+            assert after == stmt_before                                                  # nothing attributed yet: nothing is counted
+        elif step == "assign":                                                           # a confirmed assignment counts at once, once
+            assert after["bob"] == (25_000, 0, 25_000, 1) and after["abbas"] == stmt_before["abbas"]
         else:                                                                            # finalized: exactly the attributed rows, once
             assert after["bob"][0] == 25_000 and after["abbas"][1] == LIVE_ABBAS         # live untouched; no double count
             assert after["abbas"][2] == after["abbas"][0] + after["abbas"][1]

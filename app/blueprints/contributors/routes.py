@@ -18,7 +18,7 @@ from app.services.contributors import find_exact, find_similar
 from app.services.audit import log_audit
 from app.utils import roles_required, parse_amount_ugx
 from app.services.mukululo_statement import (HISTORICAL_SOURCE, book_names_for, build_statement_for,
-                                             get_target)
+                                             get_target, historical_entries, migration_open)
 from app.blueprints.contributors.forms import ContributorForm
 
 contributors_bp = Blueprint("contributors", __name__, url_prefix="/contributors")
@@ -126,6 +126,7 @@ def profile(contributor_id):
 
     return render_template(
         "contributors/profile.html",
+        provisional=stmt.provisional,
         contributor=contributor,
         year=year,
         mukululo_total=mukululo_total,
@@ -143,6 +144,31 @@ def profile(contributor_id):
         reason_required=current_user.role != UserRole.ADMIN,
         return_to=request.full_path.rstrip("?"),
     )
+
+
+@contributors_bp.route("/<int:contributor_id>/historical-book")
+@login_required
+def historical_book(contributor_id):
+    """Every confirmed historical book contribution of one contributor, beside the live ones.
+
+    Read-only: it shows exactly the rows the Mukululo statement counts (same
+    eligibility rule, same go-live boundary) and writes nothing. Admins get a
+    link to manage the assignments while the migration is still open."""
+    contributor = db.session.get(Contributor, contributor_id)
+    if not contributor:
+        flash("Contributor not found.", "danger")
+        return redirect(url_for("contributors.list_contributors"))
+    year = request.args.get("year", type=int)
+    if year and not 2000 <= year <= 2100:
+        year = None
+    start, end = (date(year, 1, 1), date(year, 12, 31)) if year else (date(2000, 1, 1), date(2100, 12, 31))
+    stmt = build_statement_for(contributor, start, end)
+    entries = historical_entries(contributor.id, start, end)
+    is_admin = current_user.role == UserRole.ADMIN
+    return render_template(
+        "contributors/historical_book.html", contributor=contributor, year=year, stmt=stmt, entries=entries,
+        provisional=stmt.provisional, can_manage=is_admin and migration_open(),
+        book_names=book_names_for(contributor.id) if is_admin else [])
 
 
 @contributors_bp.route("/<int:contributor_id>/edit", methods=["GET", "POST"])

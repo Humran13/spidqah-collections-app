@@ -7,8 +7,9 @@ Close or reconciliation changes. Friday and Sunday are never part of it.
 ## What it reuses
 * `historical_book_batches` / `historical_book_entries` - the rows. Matching sets
   `HistoricalBookEntry.contributor_id` (the field statements already read).
-* The strict-cutover statement rule is unchanged: **before go-live** a statement
-  counts only *finalized*, matched, non-excluded Mukululo book entries (ordinary
+* The strict-cutover statement rule: **before go-live** a statement counts only
+  *confirmed*, matched, non-excluded Mukululo book entries - confirmed means an Admin
+  assigned it here (`match_source = MIGRATION`) or its batch is finalized (ordinary
   back-entered transactions before go-live are never read, so nothing is counted
   twice); **on/after go-live** it counts active live Mukululo transactions.
 * Per-entry audit records plus one `MukululoBookAssignment` audit record per
@@ -55,13 +56,20 @@ spelling separate.
    completion. The screen lists source rows, imported/valid, excluded duplicates,
    unresolved, excluded-unresolved, matched/unmatched names, attributed amount and the
    official remainder. It also needs no unreviewed possible duplicates and no
-   rows dated on/after go-live. Finalizing finalizes the Mukululo batch(es), marks the
-   migration complete and read-only and starts including the historical rows in
-   contributor statements. Nothing is deleted. To change an assignment later, reopen the
+   rows dated on/after go-live. Finalizing finalizes the Mukululo batch(es) and marks the
+   migration complete and read-only. It does NOT decide when attributed rows become
+   visible (they already are). Nothing is deleted. To change an assignment later, reopen the
    batch in Historical Records (Admin, with a reason).
 
-Until finalization, attributed rows are shown to the Admin on the contributor profile as
-"awaiting migration finalization" and are **not** in any statement total.
+Attributed rows are in the contributor's totals, report, PDF and AGM statement **as soon
+as the Admin assigns them** (also for assignments made before this rule - it is a query
+rule, so no data migration or re-import is needed). Every contributor profile has a
+**Historical Book Contributions** page (raw names, dates, amounts, historical / live /
+combined subtotals, count; Admins get a link to manage assignments while the migration is
+open). Statements, PDFs and AGM statements made while the migration is open are marked
+**PROVISIONAL**; the mark disappears on finalization (or with
+`MUKULULO_MIGRATION_ENABLED=0`). No live transaction is created and no official total,
+banking, cash or reconciliation figure is touched.
 
 ## Permanent result (does not need the screen)
 The contributor profile shows the Mukululo summary (Historical / Live / Total, count,

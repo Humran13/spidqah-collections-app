@@ -21,7 +21,7 @@ from reportlab.platypus import (
     Paragraph, Spacer, Table, TableStyle,
 )
 
-from app.services.mukululo_statement import period_label
+from app.services.mukululo_statement import PROVISIONAL_NOTE, period_label
 
 GREEN = colors.HexColor("#1f4e3d")
 GREEN_SOFT = colors.HexColor("#eef4f1")
@@ -141,6 +141,14 @@ def _kpi(label, value, st, big=False):
 
 def _statement_story(stmt, app_name, logo_bytes, st, width, index):
     story = [_Mark(index), _header(app_name, logo_bytes, st, width), Spacer(1, 7 * mm)]
+    if getattr(stmt, "provisional", False):
+        note = Table([[Paragraph(f"<b>{escape(PROVISIONAL_NOTE)}</b>", st["cell"])]], colWidths=[width])
+        note.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor("#b45309")),
+                                  ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fff7e6")),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+        story.append(note)
+        story.append(Spacer(1, 3 * mm))
     story.append(Paragraph(escape(stmt.contributor.name), st["name"]))
     story.append(Paragraph(f"Reporting period: {escape(period_label(stmt.start, stmt.end))}", st["muted"]))
     story.append(Spacer(1, 5 * mm))
