@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% set back_url = url_for('mukululo.index') %}{% set back_label = "Mukululo Use" %}
+{% set back_url = url_for('main.dashboard') %}{% set back_label = "Dashboard" %}
 {% from "_macros.html" import page_head %}
-{% block title %}Add Use{% endblock %}
+{% block title %}Disburse{% endblock %}
 {% block content %}
-{% call page_head('Add Use', 'Record Mukululo money used. Only collected money can be used.') %}
+{% call page_head('Disburse', 'Record money paid out. Only collected money can be disbursed.') %}
+  <a class="btn btn-outline-secondary" id="disburse-history" href="{{ url_for('mukululo.history') }}"><i class="bi bi-clock-history"></i> History</a>
 {% endcall %}
 
 <div class="row g-3" style="max-width: 980px;">
@@ -22,13 +23,13 @@
             <input type="date" class="form-control" id="use_date" name="use_date" required value="{{ form.use_date }}"></div>
           <div class="col-6"><label class="form-label" for="amount">Amount (UGX)</label>
             <input class="form-control" id="amount" name="amount" inputmode="numeric" required autocomplete="off" value="{{ form.amount }}"></div>
-          <div class="col-12"><label class="form-label" for="purpose">Purpose</label>
+          <div class="col-12"><label class="form-label" for="purpose">Reason for disbursement</label>
             <input class="form-control" id="purpose" name="purpose" required maxlength="200" placeholder="e.g. Land payment" value="{{ form.purpose }}"></div>
           <div class="col-12">
-            <label class="form-label" for="paid_from">Paid from</label>
+            <label class="form-label" for="paid_from">Source of funds</label>
             <select class="form-select" id="paid_from" name="paid_from" required>
               <option value="">Choose where the money came from...</option>
-              <option value="UNBANKED" {{ 'selected' if form.paid_from == 'UNBANKED' }}>Unbanked cash</option>
+              <option value="UNBANKED" {{ 'selected' if form.paid_from == 'UNBANKED' }}>Unbanked collections (cash not yet banked)</option>
               <option value="BANKED" {{ 'selected' if form.paid_from == 'BANKED' }}>Banked funds (bank account)</option>
               <option value="SPLIT" {{ 'selected' if form.paid_from == 'SPLIT' }}>Part unbanked, part banked</option>
               {% if overview.movements or form.paid_from == 'RECORDED' %}
@@ -56,14 +57,23 @@
             <input class="form-check-input" type="checkbox" id="confirm_distinct" name="confirm_distinct" value="1" {{ 'checked' if form.confirm_distinct == '1' }}>
             <label class="form-check-label small" for="confirm_distinct">This is a different payment from the historical pre-bank movements on record.</label></div></div>
           {% endif %}
+          <div class="col-12 col-sm-6"><label class="form-label" for="payment_method">Payment method</label>
+            <select class="form-select" id="payment_method" name="payment_method" required>
+              <option value="">Choose...</option>
+              {% for key, label in payment_methods.items() %}<option value="{{ key }}" {{ 'selected' if form.payment_method == key }}>{{ label }}</option>{% endfor %}
+            </select></div>
           <div class="col-12 col-sm-6"><label class="form-label" for="recipient">Recipient</label>
-            <input class="form-control" id="recipient" name="recipient" maxlength="200" value="{{ form.recipient }}"></div>
-          <div class="col-12 col-sm-6"><label class="form-label" for="reference">Reference</label>
+            <input class="form-control" id="recipient" name="recipient" maxlength="200" placeholder="Who received the money" value="{{ form.recipient }}"></div>
+          <div class="col-12"><label class="form-label" for="reference">Reference (optional)</label>
             <input class="form-control" id="reference" name="reference" maxlength="200" value="{{ form.reference }}"></div>
           <div class="col-12"><label class="form-label" for="note">Note (optional)</label>
             <input class="form-control" id="note" name="note" maxlength="500" value="{{ form.note }}"></div>
         </div>
-        <button class="btn btn-success mt-3" type="submit">Preview</button>
+        <div class="disburse-balance mt-3" id="live-balance" aria-live="polite">
+          <div class="d-flex justify-content-between gap-2"><span>Available balance</span><strong class="num text-nowrap" id="available-source">{{ summary.available | ugx }}</strong></div>
+          <div class="d-flex justify-content-between gap-2"><span>Remaining after</span><strong class="num text-end" id="remaining-after">{{ summary.available | ugx }}</strong></div>
+        </div>
+        <button class="btn btn-disburse mt-3 w-100" type="submit">Review disbursement</button>
       </form>
     </div></div>
   </div>
@@ -71,7 +81,7 @@
   <div class="col-12 col-lg-6">
     {% if plan and plan.ok and sources %}
     <div class="card border-success" id="preview">
-      <div class="card-header">Allocation preview</div>
+      <div class="card-header">Review before confirming</div>
       <div class="card-body">
         <div class="d-flex justify-content-between"><span>Requested</span><strong class="num">{{ plan.amount | ugx }}</strong></div>
         <div class="d-flex justify-content-between mb-2"><span>Available on {{ plan.use_date.strftime('%d %b %Y') }}</span><strong class="num">{{ plan.available | ugx }}</strong></div>
@@ -100,8 +110,8 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="save">
           <input type="hidden" name="plan_signature" value="{{ signature }}">
-          {% for k in ['use_date', 'amount', 'purpose', 'recipient', 'reference', 'note', 'paid_from', 'bank_account_id', 'unbanked_part', 'cash_movement_id', 'confirm_distinct'] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
-          <button class="btn btn-success w-100" type="submit">Confirm Use</button>
+          {% for k in ['use_date', 'amount', 'purpose', 'payment_method', 'recipient', 'reference', 'note', 'paid_from', 'bank_account_id', 'unbanked_part', 'cash_movement_id', 'confirm_distinct'] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
+          <button class="btn btn-disburse w-100" type="submit">Confirm disbursement</button>
         </form>
         <p class="form-text mb-0 mt-2">To change anything, edit the form and preview again.</p>
       </div>
@@ -113,12 +123,32 @@
     {% elif error %}
     <div class="alert alert-danger mb-0">{{ error }}</div>
     {% else %}
-    <div class="card"><div class="card-body text-muted">Enter the date, amount and Paid from, then Preview. You will see which months fund it (current month first, then earlier months) and where the money came from, kept separate.</div></div>
+    <div class="card"><div class="card-body text-muted">Enter the date, amount and source of funds, then choose Review disbursement. You will see which months fund it (current month first, then earlier months) and where the money came from, kept separate.</div></div>
     {% endif %}
   </div>
 </div>
 <script>
 (function () {
+  var data = {
+    total: {{ summary.available }}, unbanked: {{ overview.unbanked }}, banked: {{ overview.banked }},
+    accounts: { {% for acc, bal in overview.accounts %}"{{ acc.id }}": {{ bal }}{{ ',' if not loop.last }}{% endfor %} }
+  };
+  function fmt(n) { return 'UGX ' + Math.max(n, 0).toLocaleString('en-US'); }
+  function live() {
+    var pf = document.getElementById('paid_from').value, acc = document.getElementById('bank_account_id').value;
+    var amt = parseInt((document.getElementById('amount').value || '').replace(/[^0-9]/g, ''), 10) || 0;
+    var avail = data.total;
+    if (pf === 'UNBANKED') avail = Math.min(data.total, data.unbanked);
+    else if (pf === 'BANKED') avail = Math.min(data.total, data.banked, acc && data.accounts[acc] !== undefined ? data.accounts[acc] : data.banked);
+    var left = avail - amt, el = document.getElementById('remaining-after');
+    document.getElementById('available-source').textContent = fmt(avail);
+    el.textContent = left < 0 ? 'Not enough (short by ' + fmt(-left) + ')' : fmt(left);
+    el.classList.toggle('text-danger', left < 0);
+  }
+  ['paid_from', 'bank_account_id', 'amount'].forEach(function (id) {
+    var e = document.getElementById(id); if (e) { e.addEventListener('input', live); e.addEventListener('change', live); }
+  });
+  live();
   var sel = document.getElementById('paid_from');
   if (!sel) return;
   function sync() {

@@ -4,7 +4,8 @@
 {% block title %}Mukululo Use{% endblock %}
 {% block content %}
 {% call page_head('Mukululo Use', 'Fund money spent. Contributions are never reduced.') %}
-  {% if can_create %}<a class="btn btn-success" href="{{ url_for('mukululo.new') }}"><i class="bi bi-plus-lg"></i> Add Use</a>{% endif %}
+  {% if can_create %}<a class="btn btn-success" href="{{ url_for('mukululo.new') }}"><i class="bi bi-plus-lg"></i> Disburse</a>{% endif %}
+  <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.history') }}">Full history</a>
   <a class="btn btn-outline-secondary" href="{{ url_for('mukululo.monthly') }}">Monthly</a>
 {% endcall %}
 

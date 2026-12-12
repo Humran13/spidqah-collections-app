@@ -229,6 +229,14 @@ h1.h4, .page-title {
 .btn-success { --bs-btn-bg: var(--sp-green-700); --bs-btn-border-color: var(--sp-green-700);
   --bs-btn-hover-bg: var(--sp-green-800); --bs-btn-hover-border-color: var(--sp-green-800);
   --bs-btn-active-bg: var(--sp-green-900); --bs-btn-active-border-color: var(--sp-green-900); }
+/* Disburse: a muted red so money going OUT is visibly different from Collect (green, money in). */
+.btn-disburse { --bs-btn-color: #fff; --bs-btn-bg: #a8433f; --bs-btn-border-color: #a8433f;
+  --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #8f3733; --bs-btn-hover-border-color: #8f3733;
+  --bs-btn-active-color: #fff; --bs-btn-active-bg: #7b2f2b; --bs-btn-active-border-color: #7b2f2b;
+  --bs-btn-focus-shadow-rgb: 168, 67, 63; }
+.disburse-balance { background: var(--sp-green-50); border-radius: var(--sp-radius-sm); padding: 0.7rem 0.85rem; font-size: 0.95rem; }
+.print-only-head { display: none; }
+@media print { .print-only-head { display: block; } }
 .btn-outline-success { --bs-btn-color: var(--sp-green-700); --bs-btn-border-color: #b9d0c5;
   --bs-btn-hover-bg: var(--sp-green-700); --bs-btn-hover-border-color: var(--sp-green-700);
   --bs-btn-active-bg: var(--sp-green-800); --bs-btn-active-border-color: var(--sp-green-800); }

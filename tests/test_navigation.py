@@ -65,7 +65,8 @@ def test_dynamic_screens_go_back_to_the_right_parent(client, db, admin_user):
         "/migration/mukululo/import": "/migration/mukululo/",
         "/migration/mukululo/finalize": "/migration/mukululo/",
         "/migration/mukululo/": "/admin/",
-        "/mukululo-use/new": "/mukululo-use/",
+        "/mukululo-use/new": "/",
+        "/mukululo-use/history": "/mukululo-use/new",
         "/mukululo-use/": "/banking/",
         "/banking/reconciliation/new": "/banking/reconciliation",
     }

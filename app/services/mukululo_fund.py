@@ -61,6 +61,7 @@ from app.models import (
     MukululoDisbursementAllocation,
     MukululoDisbursementSource,
     MukululoSourceType,
+    PAYMENT_METHODS,
     TransactionStatus,
 )
 from app.services import mukululo_cash as cash
@@ -490,8 +491,20 @@ def _post_bank_adjustment(account_id, on_date, amount, direction, reason, user, 
     return adj
 
 
+def clean_payment_method(value, required=False):
+    value = (value or "").strip().upper()
+    if not value:
+        if required:
+            raise DisbursementError("Choose the payment method.")
+        return None
+    if value not in PAYMENT_METHODS:
+        raise DisbursementError("Choose a valid payment method.")
+    return value
+
+
 def create_disbursement(use_date, amount, purpose, user, recipient=None, reference=None, note=None,
-                        expected_signature=None, today=None, sources=None, confirm_distinct=False):
+                        expected_signature=None, today=None, sources=None, confirm_distinct=False,
+                        payment_method=None):
     """Validate, re-plan against CURRENT balances and save. The preview the
     user confirmed is honoured only if it still equals the fresh plan
     (month allocation AND payment source)."""
@@ -501,6 +514,7 @@ def create_disbursement(use_date, amount, purpose, user, recipient=None, referen
     if not isinstance(amount, int) or amount <= 0:
         raise DisbursementError("Amount must be a whole number of UGX greater than zero.")
     validate_use_date(use_date, today)
+    payment_method = clean_payment_method(payment_method)
     _lock_fund_ledger()
 
     plan = plan_allocation(use_date, amount)
@@ -512,7 +526,8 @@ def create_disbursement(use_date, amount, purpose, user, recipient=None, referen
 
     row = MukululoDisbursement(use_date=use_date, amount=amount, purpose=purpose,
                                recipient=_clean(recipient, 200), reference=_clean(reference, 200),
-                               note=_clean(note, 500), status=TransactionStatus.ACTIVE, created_by_id=user.id)
+                               note=_clean(note, 500), payment_method=payment_method,
+                               status=TransactionStatus.ACTIVE, created_by_id=user.id)
     db.session.add(row)
     db.session.flush()
     for line in plan.lines:
@@ -539,6 +554,7 @@ def create_disbursement(use_date, amount, purpose, user, recipient=None, referen
     log_audit("MukululoDisbursement", row.id, AuditAction.CREATE, user=user, after={
         "use_date": use_date, "amount": amount, "purpose": row.purpose, "recipient": row.recipient,
         "reference": row.reference,
+        "payment_method": payment_method,
         "allocations": [{"month": f"{l.year}-{l.month:02d}", "amount": l.amount} for l in plan.lines],
         "payment_sources": audit_sources,
         "available_before": plan.overall_available, "available_after": plan.overall_available - amount,

@@ -681,6 +681,10 @@ class MukululoSourceType(str, enum.Enum):
     BANKED_FUNDS = "BANKED_FUNDS"            # paid out of a bank account
     PREBANK_RECORDED = "PREBANK_RECORDED"    # already deducted via a HistoricalCashMovement
 
+PAYMENT_METHODS = {"CASH": "Cash", "MOBILE_MONEY": "Mobile money", "BANK_TRANSFER": "Bank transfer",
+                   "CHEQUE": "Cheque", "OTHER": "Other"}
+
+
 class MukululoDisbursement(db.Model):
     """Mukululo fund money USED for a purpose (land, expenses, projects...).
 
@@ -699,6 +703,8 @@ class MukululoDisbursement(db.Model):
     recipient = db.Column(db.String(200), nullable=True)
     reference = db.Column(db.String(200), nullable=True)
     note = db.Column(db.String(500), nullable=True)
+    # How it was paid (CASH, MOBILE_MONEY, BANK_TRANSFER, CHEQUE, OTHER). NULL for uses saved before it was asked.
+    payment_method = db.Column(db.String(20), nullable=True)
 
     status = db.Column(db.Enum(TransactionStatus, name="mukululo_disbursement_status", native_enum=False, length=10),
                        nullable=False, default=TransactionStatus.ACTIVE)
@@ -730,6 +736,10 @@ class MukululoDisbursement(db.Model):
 
     def source_amount(self, source_type):
         return sum(x.amount for x in self.sources if x.source_type == source_type)
+
+    @property
+    def payment_method_label(self):
+        return PAYMENT_METHODS.get(self.payment_method, "Not recorded")
 
     @property
     def source_recorded(self):

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% set back_url = url_for('mukululo.new') %}{% set back_label = "Disburse" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Disbursement History{% endblock %}
+{% block content %}
+<div class="no-print">
+{% call page_head('Disbursement History', 'Money paid out. Contributions are never reduced.') %}
+  {% if can_create %}<a class="btn btn-disburse" href="{{ url_for('mukululo.new') }}"><i class="bi bi-plus-lg"></i> Disburse</a>{% endif %}
+  <button class="btn btn-outline-success" type="button" id="print-history" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+{% endcall %}
+<form method="get" class="filter-bar mb-3" id="history-filters">
+  <div><label class="form-label small mb-1" for="date_from">From</label>
+    <input type="date" class="form-control" id="date_from" name="date_from" value="{{ date_from.isoformat() if date_from }}"></div>
+  <div><label class="form-label small mb-1" for="date_to">To</label>
+    <input type="date" class="form-control" id="date_to" name="date_to" value="{{ date_to.isoformat() if date_to }}"></div>
+  <div class="form-check align-self-end mb-2"><input class="form-check-input" type="checkbox" id="voided" name="voided" value="1" {{ 'checked' if include_voided }}>
+    <label class="form-check-label small" for="voided">Show voided</label></div>
+  <div class="d-flex gap-2 align-self-end"><button class="btn btn-success" type="submit">Apply</button>
+    {% if filtered or include_voided %}<a class="btn btn-outline-secondary" href="{{ url_for('mukululo.history') }}">Clear</a>{% endif %}</div>
+</form>
+</div>
+
+<div class="print-only-head mb-2">
+  <strong>{{ app_name }} &middot; Disbursement History</strong>
+  <div class="small">{% if filtered %}Period: {{ date_from.strftime('%d %b %Y') if date_from else 'start' }} &ndash; {{ date_to.strftime('%d %b %Y') if date_to else 'today' }}{% else %}All dates{% endif %}</div>
+</div>
+
+<div class="row g-3 mb-3" id="history-totals">
+  <div class="col-12 col-md-4"><div class="card stat-card h-100"><div class="card-body">
+    <div class="stat-label">Disbursed through the app</div>
+    <div class="stat-value num" id="total-recorded">{{ totals.recorded | ugx }}</div>
+  </div></div></div>
+  <div class="col-12 col-md-4"><div class="card stat-card h-100"><div class="card-body">
+    <div class="stat-label">Historical pre-bank outflow</div>
+    <div class="stat-value num" id="total-historical">{{ totals.historical | ugx }}</div>
+    <div class="stat-sub">Already deducted before the app tracked disbursements.</div>
+  </div></div></div>
+  <div class="col-12 col-md-4"><div class="card stat-card stat-hero h-100"><div class="card-body">
+    <div class="stat-label">Total paid out</div>
+    <div class="stat-value num" id="total-all">{{ totals.all | ugx }}</div>
+    <div class="stat-sub">{{ totals.count }} entr{{ 'y' if totals.count == 1 else 'ies' }}</div>
+  </div></div></div>
+</div>
+
+<div class="card d-none d-md-block mb-3">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="history-table">
+      <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Source of funds</th><th>Payment method</th><th>Recipient</th><th>Reason</th><th>Recorded by</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'text-muted' if r.voided }}">
+          <td class="text-nowrap">{{ r.date.strftime('%d %b %Y') if r.date else 'Not recorded' }}</td>
+          <td class="text-end text-nowrap {{ 'text-decoration-line-through' if r.voided }}">{{ r.amount | ugx }}</td>
+          <td>{{ r.source }}{% if r.kind != 'DISBURSEMENT' %}<div><span class="badge badge-soft-warn">Historical</span></div>{% endif %}</td>
+          <td>{{ r.payment_method }}</td>
+          <td>{{ r.recipient }}</td>
+          <td>{{ r.reason }}{% if r.reference %}<div class="small text-muted">{{ r.reference }}</div>{% endif %}{% if r.voided %} <span class="badge badge-soft-bad">Voided</span>{% endif %}
+            {% if r.disbursement_id %}<a class="small no-print ms-1" href="{{ url_for('mukululo.detail', disbursement_id=r.disbursement_id) }}">Details</a>{% endif %}</td>
+          <td>{{ r.recorded_by }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No disbursements{{ ' in this period' if filtered }}.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="d-md-none mb-3">
+  {% for r in rows %}
+  <div class="mobile-row-card">
+    <div class="mrc-top">
+      <div><div class="mrc-title">{{ r.reason }}</div><div class="mrc-meta">{{ r.date.strftime('%d %b %Y') if r.date else 'Date not recorded' }}</div></div>
+      <div class="mrc-amount {{ 'text-decoration-line-through text-muted' if r.voided }}">{{ r.amount | ugx }}</div>
+    </div>
+    <div class="mrc-meta">{{ r.source }} &middot; {{ r.payment_method }}</div>
+    <div class="mrc-meta">To: {{ r.recipient }} &middot; By: {{ r.recorded_by }}{% if r.voided %} &middot; <span class="badge badge-soft-bad">Voided</span>{% endif %}</div>
+    {% if r.disbursement_id %}<div class="mrc-actions no-print"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('mukululo.detail', disbursement_id=r.disbursement_id) }}">Details</a></div>{% endif %}
+  </div>
+  {% else %}<div class="card"><div class="p-4 text-center text-muted">No disbursements{{ ' in this period' if filtered }}.</div></div>{% endfor %}
+</div>
+
+<div class="row g-3">
+  {% for title, data, ident in (('Monthly totals', monthly, 'monthly-totals'), ('Annual totals', annual, 'annual-totals')) %}
+  <div class="col-12 col-lg-6">
+    <div class="card" id="{{ ident }}"><div class="card-header">{{ title }}</div>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>{{ 'Month' if ident == 'monthly-totals' else 'Year' }}</th><th class="text-end">Through the app</th><th class="text-end">Historical</th><th class="text-end">Total</th></tr></thead>
+        <tbody>
+          {% for key, label, rec, hist, tot in data %}<tr><td>{{ label }}</td><td class="text-end num">{{ rec | ugx }}</td><td class="text-end num">{{ hist | ugx }}</td><td class="text-end num fw-semibold">{{ tot | ugx }}</td></tr>
+          {% else %}<tr><td colspan="4" class="text-center text-muted py-3">Nothing in this period.</td></tr>{% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<p class="small text-muted mt-3">Historical pre-bank outflow is cash that left the pooled cash before it could be banked. It is shown here for the record and is already deducted from cash awaiting banking - it is never deducted again.</p>
+{% endblock %}
+{% block scripts %}
+{% if printed %}<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });</script>{% endif %}
+{% endblock %}

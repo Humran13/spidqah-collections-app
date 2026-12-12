@@ -374,7 +374,7 @@ class TestReportingAndDashboard:
 
 class TestPermissions:
     def post_use(self, client, d="2026-12-08", amount="1000", action="save", sig=""):
-        return client.post("/mukululo-use/new", data={"use_date": d, "amount": amount, "purpose": "Land payment",
+        return client.post("/mukululo-use/new", data={"use_date": d, "amount": amount, "purpose": "Land payment", "payment_method": "CASH",
                                                       "paid_from": "UNBANKED", "action": action, "plan_signature": sig})
 
     def test_collector_has_no_access(self, client, db, collector_user, fund):
@@ -400,7 +400,7 @@ class TestPermissions:
         login(client, "dataentry1")
         assert client.get("/mukululo-use/new").status_code == 200
         resp = self.post_use(client, action="preview")
-        assert resp.status_code == 200 and b"Allocation preview" in resp.data
+        assert resp.status_code == 200 and b"Review before confirming" in resp.data
         sig = re.search(r'name="plan_signature" value="([0-9a-f]+)"', resp.data.decode()).group(1)
         assert self.post_use(client, sig=sig).status_code == 302
         row = MukululoDisbursement.query.one()
@@ -427,10 +427,10 @@ class TestPermissions:
 class TestFlow:
     def test_preview_then_confirm_saves_exactly_the_previewed_allocation(self, client, db, admin_user, fund):
         login(client, "admin1")
-        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land payment", "recipient": "Seller",
+        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land payment", "payment_method": "CASH", "recipient": "Seller",
                 "reference": "R1", "note": "", "paid_from": "UNBANKED", "action": "preview"}
         html = client.post("/mukululo-use/new", data=data).data.decode()
-        assert "Allocation preview" in html and "December 2026" in html and "UGX 500,000" in html
+        assert "Review before confirming" in html and "December 2026" in html and "UGX 500,000" in html
         assert "Remaining available after use" in html
         assert MukululoDisbursement.query.count() == 0                      # preview saves nothing
         data.update(action="save", plan_signature=re.search(r'name="plan_signature" value="([0-9a-f]+)"', html).group(1))
@@ -442,17 +442,17 @@ class TestFlow:
 
     def test_insufficient_balance_blocks_save_in_the_ui(self, client, db, admin_user, fund):
         login(client, "admin1")
-        resp = client.post("/mukululo-use/new", data={"use_date": "2026-12-08", "amount": "1,600,000", "purpose": "Land",
+        resp = client.post("/mukululo-use/new", data={"use_date": "2026-12-08", "amount": "1,600,000", "purpose": "Land", "payment_method": "CASH",
                                                       "paid_from": "UNBANKED", "action": "save", "plan_signature": "x"})
         text = resp.data.decode()
         assert "Available Mukululo is UGX 1,500,000. You cannot disburse UGX 1,600,000." in text
-        assert "Confirm Use" not in text and MukululoDisbursement.query.count() == 0
+        assert "Confirm disbursement" not in text and MukululoDisbursement.query.count() == 0
 
     def test_stale_confirmation_is_rejected_and_reshown(self, client, db, admin_user, fund):
         login(client, "admin1")
-        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land", "paid_from": "UNBANKED", "action": "save", "plan_signature": "stale"}
+        data = {"use_date": "2026-12-08", "amount": "1,000,000", "purpose": "Land", "payment_method": "CASH", "paid_from": "UNBANKED", "action": "save", "plan_signature": "stale"}
         resp = client.post("/mukululo-use/new", data=data)
-        assert resp.status_code == 200 and b"Balances changed" in resp.data and b"Confirm Use" in resp.data
+        assert resp.status_code == 200 and b"Balances changed" in resp.data and b"Confirm disbursement" in resp.data
         assert MukululoDisbursement.query.count() == 0
 
     def test_future_date_and_bad_amount_rejected(self, client, db, admin_user, fund):

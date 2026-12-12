@@ -17,6 +17,7 @@
         <dt class="col-5">Date</dt><dd class="col-7">{{ row.use_date.strftime('%d %b %Y') }}</dd>
         <dt class="col-5">Amount</dt><dd class="col-7 num fw-bold">{{ row.amount | ugx }}</dd>
         <dt class="col-5">Purpose</dt><dd class="col-7 text-break">{{ row.purpose }}</dd>
+        <dt class="col-5">Payment method</dt><dd class="col-7">{{ row.payment_method_label }}</dd>
         <dt class="col-5">Recipient</dt><dd class="col-7 text-break">{{ row.recipient or '—' }}</dd>
         <dt class="col-5">Reference</dt><dd class="col-7 text-break">{{ row.reference or '—' }}</dd>
         <dt class="col-5">Note</dt><dd class="col-7 text-break">{{ row.note or '—' }}</dd>

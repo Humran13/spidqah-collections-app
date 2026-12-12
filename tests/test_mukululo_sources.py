@@ -487,8 +487,8 @@ class TestAccountingUntouched:
 
 class TestPagesAndPermissions:
     def form(self, **kw):
-        data = {"use_date": "2026-12-08", "amount": "200,000", "purpose": "Land payment", "paid_from": "UNBANKED",
-                "action": "preview"}
+        data = {"use_date": "2026-12-08", "amount": "200,000", "purpose": "Land payment", "payment_method": "CASH",
+                "paid_from": "UNBANKED", "action": "preview"}
         data.update(kw)
         return data
 
@@ -506,7 +506,7 @@ class TestPagesAndPermissions:
         assert 'id="available-total"' in html and "UGX 1,500,000" in html
         assert 'id="available-unbanked"' in html and "UGX 900,000" in html
         assert 'id="available-banked"' in html and "UGX 600,000" in html
-        assert "Paid from" in html and 'name="paid_from"' in html
+        assert "Source of funds" in html and 'name="paid_from"' in html
 
     def test_save_through_the_ui_for_each_source(self, client, db, admin_user, world):
         login(client, "admin1")
@@ -526,7 +526,7 @@ class TestPagesAndPermissions:
         resp = client.post("/mukululo-use/new", data=self.form(paid_from="", action="save"))
         assert b"Choose where the money was paid from" in resp.data and MukululoDisbursement.query.count() == 0
         resp = client.post("/mukululo-use/new", data=self.form(amount="1,000,000", action="save"))
-        assert b"Unbanked Mukululo cash available is UGX 900,000" in resp.data and b"Confirm Use" not in resp.data
+        assert b"Unbanked Mukululo cash available is UGX 900,000" in resp.data and b"Confirm disbursement" not in resp.data
 
     def test_stale_source_figures_force_a_new_preview(self, client, db, admin_user, world):
         login(client, "admin1")
