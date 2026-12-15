@@ -233,7 +233,8 @@ class TestDailyCloseDate:
     def test_changing_date_changes_left_side_figures(self, client, admin, seeded):
         login(client, "admin1")
         html_b = client.get(f"/collections/session?date={DAY_B.isoformat()}").data.decode()
-        assert "UGX 8,000" in html_b and "UGX 7,000" not in html_b
+        card = html_b[html_b.index("Collections on"):html_b.index("Entries on this date")]   # the pending list may mention other days
+        assert "UGX 8,000" in card and "UGX 7,000" not in card
 
     def test_saving_uses_selected_date_only(self, client, db, admin, seeded):
         login(client, "admin1")
@@ -507,7 +508,8 @@ class TestDailyCloseRefreshAfterCorrection:
         assert row.friday_system_total == 0
         assert row.difference == 0 and row.status.value == "BALANCED"
 
-        audit = AuditLog.query.filter_by(entity_type="CollectionSession", entity_id=row.id).one()
+        audit = AuditLog.query.filter(AuditLog.entity_type == "CollectionSession", AuditLog.entity_id == row.id,
+                                      AuditLog.reason.like("Recalculated%")).one()
         assert "Recalculated after contribution correction" in audit.reason
 
     def test_delete_updates_close_variance(self, client, db, admin, seeded):

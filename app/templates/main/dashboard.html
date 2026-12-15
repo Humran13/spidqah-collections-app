@@ -24,7 +24,7 @@
   <a href="{{ url_for('collections.entry') }}" class="btn btn-success"><i class="bi bi-plus-lg"></i> Collect</a>
   {% if role in ['ADMIN', 'DATA_ENTRY'] %}
   <a href="{{ url_for('mukululo.new') }}" class="btn btn-disburse" id="dash-disburse"><i class="bi bi-box-arrow-up-right"></i> Disburse</a>
-  <a href="{{ url_for('collections.session_close') }}" class="btn btn-outline-secondary"><i class="bi bi-check2-square"></i> Close day</a>
+  <a href="{{ url_for('collections.session_close') }}" class="btn btn-outline-secondary"><i class="bi bi-check2-square"></i> Close day{% if pending_closures %} <span class="close-badge" id="close-badge" aria-label="{{ pending_closures }} date{{ '' if pending_closures == 1 else 's' }} to reconcile" title="{{ pending_closures }} date{{ '' if pending_closures == 1 else 's' }} still to reconcile">{{ pending_closures }}</span>{% endif %}</a>
   {% endif %}
 </div>
 {% endif %}

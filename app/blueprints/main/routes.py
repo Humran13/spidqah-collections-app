@@ -15,6 +15,8 @@ from app.services.mukululo_fund import summary as mukululo_fund_summary
 from app.services.totals import month_official_total, month_official_fund_total, month_bounds
 from app.services.pooled_cash import overall_awaiting_banking, pooled_historical_issued_all_time
 from app.services.mukululo_cash import unbanked_used_total
+from app.services.close_reconciliation import pending_count
+from app.utils import today_local
 
 main_bp = Blueprint("main", __name__)
 
@@ -22,7 +24,7 @@ main_bp = Blueprint("main", __name__)
 @main_bp.route("/")
 @login_required
 def dashboard():
-    today = date.today()
+    today = today_local()
     year = request.args.get("year", type=int) or today.year
     month = request.args.get("month", type=int) or today.month
 
@@ -85,6 +87,7 @@ def dashboard():
         overall_awaiting_all_time=overall_awaiting_all_time,
         historical_issued_all_time=historical_issued_all_time,
         mukululo_fund=mukululo_fund_summary() if current_user.role != UserRole.COLLECTOR else None,
+        pending_closures=pending_count(today) if current_user.role in (UserRole.ADMIN, UserRole.DATA_ENTRY) else 0,
         today=today,
     )
 

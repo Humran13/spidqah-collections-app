@@ -205,6 +205,9 @@ class ContributionTransaction(db.Model):
     note = db.Column(db.String(500), nullable=True)
 
     is_historical_backentry = db.Column(db.Boolean, nullable=False, default=False)
+    # How the money arrived (CASH, MOBILE_MONEY, BANK, OTHER). NULL = not stated. Descriptive only: it never
+    # affects a total; Daily Close uses it to show what is still to be accounted for.
+    payment_method = db.Column(db.String(20), nullable=True)
     status = db.Column(db.Enum(TransactionStatus, name="transaction_status"), nullable=False, default=TransactionStatus.ACTIVE)
 
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
@@ -351,11 +354,23 @@ class CollectionSession(db.Model):
 
     notes = db.Column(db.Text, nullable=True)
 
+    # Where the day's money is accounted for, besides physical_cash_counted. All declared by the user, never
+    # pre-filled. NULL = nothing recorded. Reconciliation notes only: no figure elsewhere reads these.
+    mobile_money_held = db.Column(db.Integer, nullable=True)
+    banked_direct = db.Column(db.Integer, nullable=True)
+    paid_out = db.Column(db.Integer, nullable=True)
+    reconciled_expected = db.Column(db.Integer, nullable=True)   # the day's total when the user last reconciled it
+    reconciled_at = db.Column(db.DateTime, nullable=True)        # the actual reconciliation moment (the date above is the collection date)
+    reconciled_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    variance_accepted_amount = db.Column(db.Integer, nullable=True)   # signed (accounted - expected) an Admin accepted
+    variance_accepted_reason = db.Column(db.String(300), nullable=True)
+
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime, nullable=True)
 
     created_by = db.relationship("User", foreign_keys=[created_by_id])
+    reconciled_by = db.relationship("User", foreign_keys=[reconciled_by_id])
 
     @property
     def grand_total(self):
@@ -683,6 +698,8 @@ class MukululoSourceType(str, enum.Enum):
 
 PAYMENT_METHODS = {"CASH": "Cash", "MOBILE_MONEY": "Mobile money", "BANK_TRANSFER": "Bank transfer",
                    "CHEQUE": "Cheque", "OTHER": "Other"}
+# How a contribution arrived (Collect). Separate from PAYMENT_METHODS, which is how a disbursement was paid.
+RECEIPT_METHODS = {"CASH": "Cash", "MOBILE_MONEY": "Mobile money", "BANK": "Bank", "OTHER": "Other"}
 
 
 class MukululoDisbursement(db.Model):

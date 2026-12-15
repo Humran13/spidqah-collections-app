@@ -17,7 +17,9 @@ from app.services.audit import log_audit
 from app.services.settings import get_go_live_date
 from app.services.daily_close import day_totals, apply_snapshot, refresh_daily_close
 from app.services.contribution_corrections import apply_guarded_change, CorrectionBlocked
-from app.utils import roles_required, parse_amount_ugx
+from app.utils import roles_required, parse_amount_ugx, today_local
+from app.models import RECEIPT_METHODS
+from app.services import close_reconciliation as cr
 from app.blueprints.collections.forms import (
     HistoricalEntryForm,
     EditTransactionForm,
@@ -38,9 +40,9 @@ EDIT_ROLES = (UserRole.ADMIN, UserRole.DATA_ENTRY)
 def entry():
     day = request.args.get("date")
     try:
-        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else date.today()
+        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else today_local()
     except ValueError:
-        selected_date = date.today()
+        selected_date = today_local()
     collection_type = request.args.get("type", "MUKULULO")
     if collection_type not in CollectionType.__members__:
         collection_type = "MUKULULO"
@@ -58,6 +60,7 @@ def entry():
         collection_type=collection_type,
         totals=day_totals(selected_date),
         prefill=prefill,
+        receipt_methods=RECEIPT_METHODS,
     )
 
 
@@ -92,6 +95,9 @@ def api_save_entry():
         return jsonify({"ok": False, "error": str(exc)}), 400
 
     note = (payload.get("note") or "").strip()[:500] or None
+    payment_method = (payload.get("payment_method") or "").strip().upper() or None
+    if payment_method is not None and payment_method not in RECEIPT_METHODS:
+        return jsonify({"ok": False, "error": "Invalid payment method."}), 400
 
     contributor_id = payload.get("contributor_id")
     contributor_name = (payload.get("contributor_name") or "").strip()
@@ -132,6 +138,7 @@ def api_save_entry():
         contributor_id=contributor.id,
         amount=amount,
         note=note,
+        payment_method=payment_method,
         is_historical_backentry=False,
         status=TransactionStatus.ACTIVE,
         created_by_id=current_user.id,
@@ -140,7 +147,7 @@ def api_save_entry():
     db.session.flush()
     log_audit("ContributionTransaction", txn.id, AuditAction.CREATE, after={
         "date": entry_date, "collection_type": collection_type.value,
-        "contributor": contributor.name, "amount": amount, "note": note,
+        "contributor": contributor.name, "amount": amount, "note": note, "payment_method": payment_method,
     })
     db.session.commit()
 
@@ -156,9 +163,9 @@ def api_save_entry():
 def history():
     day = request.args.get("date")
     try:
-        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else date.today()
+        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else today_local()
     except ValueError:
-        selected_date = date.today()
+        selected_date = today_local()
 
     collection_type = request.args.get("type")
     query = ContributionTransaction.query.filter(ContributionTransaction.date == selected_date)
@@ -172,6 +179,7 @@ def history():
         transactions=transactions,
         collection_type=collection_type,
         can_edit=current_user.role in EDIT_ROLES,
+        method_label=cr.method_label,
     )
 
 
@@ -213,6 +221,7 @@ def _txn_snapshot(txn):
         "contributor": txn.contributor.name,
         "amount": txn.amount,
         "note": txn.note,
+        "payment_method": txn.payment_method,
         "status": txn.status.value,
     }
 
@@ -244,6 +253,7 @@ def edit_transaction(txn_id):
         form.collection_type.data = txn.collection_type.value
         form.amount.data = str(txn.amount)
         form.note.data = txn.note or ""
+        form.payment_method.data = txn.payment_method or ""
 
     if form.validate_on_submit():
         reason, reason_error = _checked_reason(form.reason.data)
@@ -260,6 +270,7 @@ def edit_transaction(txn_id):
         new_date = form.date.data
         new_type = CollectionType[form.collection_type.data]
         new_note = (form.note.data or "").strip() or None
+        new_method = form.payment_method.data or None
         old_day = txn.date
         before = _txn_snapshot(txn)
 
@@ -269,6 +280,7 @@ def edit_transaction(txn_id):
             txn.contributor_id = new_contributor.id
             txn.amount = new_amount
             txn.note = new_note
+            txn.payment_method = new_method
             txn.updated_by_id = current_user.id
             txn.updated_at = datetime.utcnow()
 
@@ -391,15 +403,19 @@ def historical_entry():
 @roles_required(*EDIT_ROLES)
 def session_close():
     """Daily Close. ONE reconciliation date (the ``date`` query parameter)
-    drives both the system totals on the left and the physical cash count
-    on the right. The posted form cannot change the date."""
+    drives both the system totals on the left and what is accounted for on
+    the right. The posted form cannot change the date.
+
+    Above the form, Pending Daily Closures lists every earlier date that is not
+    fully accounted for (oldest first). Nothing here creates a contribution,
+    deposit or disbursement - see app.services.close_reconciliation."""
     from app.models import CollectionSession
 
     day = request.args.get("date")
     try:
-        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else date.today()
+        selected_date = datetime.strptime(day, "%Y-%m-%d").date() if day else today_local()
     except ValueError:
-        selected_date = date.today()
+        selected_date = today_local()
 
     existing = CollectionSession.query.filter_by(date=selected_date).first()
     form = SessionCloseForm()
@@ -409,30 +425,51 @@ def session_close():
         return redirect(url_for("collections.session_close", date=selected_date.isoformat()))
 
     if request.method == "GET" and existing:
-        form.physical_cash_counted.data = str(existing.physical_cash_counted or "")
+        form.physical_cash_counted.data = str(existing.physical_cash_counted if existing.physical_cash_counted is not None else "")
         form.notes.data = existing.notes
 
     totals = day_totals(selected_date)
+    is_admin = current_user.role == UserRole.ADMIN
+
+    def render():
+        return render_template("collections/session.html", form=form, selected_date=selected_date, totals=totals,
+                               existing=existing, summary=cr.pending_summary(), status=cr.status_for(selected_date),
+                               entries=cr.entries_for(selected_date), is_admin=is_admin, method_label=cr.method_label)
+
+    if request.method == "POST" and request.form.get("action") == "accept":
+        if not is_admin:
+            flash("Only an Admin can accept a difference.", "danger")
+            return redirect(url_for("collections.session_close", date=selected_date.isoformat()))
+        try:
+            cr.accept_variance(selected_date, current_user, request.form.get("accept_reason"))
+            db.session.commit()
+            flash("Difference accepted and recorded. It stays visible and is in the audit log.", "success")
+        except cr.ReconcileError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+        return redirect(url_for("collections.session_close", date=selected_date.isoformat()))
 
     if form.validate_on_submit():
         try:
-            physical = parse_amount_ugx(form.physical_cash_counted.data)
-        except ValueError as exc:
+            row, st = cr.save_reconciliation(
+                selected_date, current_user, form.physical_cash_counted.data,
+                mobile_raw=request.form.get("mobile_money_held"), banked_raw=request.form.get("banked_direct"),
+                paid_out_raw=request.form.get("paid_out"), notes=form.notes.data)
+        except cr.ReconcileError as exc:
+            db.session.rollback()
             flash(str(exc), "danger")
-            return render_template("collections/session.html", form=form, selected_date=selected_date,
-                                    totals=totals, existing=existing)
-
-        session_row = existing or CollectionSession(date=selected_date, created_by_id=current_user.id)
-        apply_snapshot(session_row, totals, physical)
-        session_row.notes = (form.notes.data or "").strip() or None
-        if not existing:
-            db.session.add(session_row)
+            return render()
         db.session.commit()
-        flash(f"Daily close saved: {session_row.status.value}.", "success")
+        others = (row.mobile_money_held or 0) + (row.banked_direct or 0) + (row.paid_out or 0)
+        flash(f"Daily close saved: {row.status.value}{' (cash count only)' if others else ''}.", "success")
+        if st.status in cr.RESOLVED:
+            flash("This date is now fully accounted for.", "success")
+        else:
+            flash(f"Still to account for on this date: {st.label.lower()}"
+                  + (f" (UGX {st.outstanding:,} outstanding)." if st.outstanding else "."), "warning")
         return redirect(url_for("collections.session_close", date=selected_date.isoformat()))
 
-    return render_template("collections/session.html", form=form, selected_date=selected_date,
-                            totals=totals, existing=existing)
+    return render()
 
 
 def _abort404():

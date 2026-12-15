@@ -26,6 +26,11 @@ def format_signed_ugx(amount) -> str:
     return "UGX 0"
 
 
+def today_local():
+    """Today's date in Africa/Kampala (the server clock may be UTC, which is 3 hours behind)."""
+    return datetime.now(KAMPALA_TZ).date()
+
+
 def to_local(dt: datetime):
     if dt is None:
         return None

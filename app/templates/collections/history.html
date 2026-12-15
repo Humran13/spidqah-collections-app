@@ -31,6 +31,7 @@
         </div>
         <div class="mrc-amount">{{ t.amount | ugx }}</div>
       </div>
+      {% if t.payment_method %}<div class="mrc-meta">Paid by {{ method_label(t.payment_method) }}</div>{% endif %}
       {% if t.note %}<div class="mrc-meta">{{ t.note }}</div>{% endif %}
       <div class="mrc-meta">Entered by {{ t.created_by.display_name if t.created_by else "-" }}</div>
       {% if can_edit and t.status.value == 'ACTIVE' %}
@@ -50,7 +51,7 @@
   <div class="table-responsive">
     <table class="table table-hover mb-0 align-middle">
       <thead class="table-light">
-        <tr><th>Contributor</th><th>Type</th><th class="text-end">Amount</th><th>Note</th><th>Entered by</th><th>Status</th><th></th></tr>
+        <tr><th>Contributor</th><th>Type</th><th class="text-end">Amount</th><th>Paid by</th><th>Note</th><th>Entered by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {% for t in transactions %}
@@ -58,6 +59,7 @@
           <td>{{ t.contributor.name }}</td>
           <td><span class="badge text-bg-light">{{ t.collection_type.value }}</span>{% if t.is_historical_backentry %} <span class="badge text-bg-info">historical</span>{% endif %}</td>
           <td class="text-end">{{ t.amount | ugx }}</td>
+          <td class="small">{{ method_label(t.payment_method) }}</td>
           <td class="text-muted small">{{ t.note or "" }}</td>
           <td class="text-muted small">{{ t.created_by.display_name if t.created_by }}</td>
           <td>{{ t.status.value }}</td>
@@ -69,7 +71,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="text-center text-muted py-4">No entries for this date.</td></tr>
+        <tr><td colspan="8" class="text-center text-muted py-4">No entries for this date.</td></tr>
         {% endfor %}
       </tbody>
     </table>

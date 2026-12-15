@@ -237,6 +237,9 @@ h1.h4, .page-title {
 .disburse-balance { background: var(--sp-green-50); border-radius: var(--sp-radius-sm); padding: 0.7rem 0.85rem; font-size: 0.95rem; }
 .print-only-head { display: none; }
 @media print { .print-only-head { display: block; } }
+.close-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.45rem; height: 1.45rem;
+  padding: 0 0.4rem; border-radius: 999px; background: #c0392b; color: #fff; font-size: 0.78rem; font-weight: 700; line-height: 1; }
+.pending-card { border: 1.5px solid #c9a29f; background: #fff8f7; }
 .btn-outline-success { --bs-btn-color: var(--sp-green-700); --bs-btn-border-color: #b9d0c5;
   --bs-btn-hover-bg: var(--sp-green-700); --bs-btn-hover-border-color: var(--sp-green-700);
   --bs-btn-active-bg: var(--sp-green-800); --bs-btn-active-border-color: var(--sp-green-800); }

@@ -106,6 +106,7 @@
       contributor_name: contributorInput.value.trim(),
       amount: amountInput.value,
       note: noteInput.value,
+      payment_method: (document.getElementById('payment-method') || {}).value || null,
     }, extra || {});
 
     messageBox.innerHTML = '';
@@ -125,6 +126,7 @@
           contributorIdInput.value = '';
           amountInput.value = '';
           noteInput.value = '';
+          var pm = document.getElementById('payment-method'); if (pm) pm.value = '';
           contributorInput.focus();
         } else if (status === 409 && data.needs_confirmation) {
           pendingConfirmName = contributorInput.value.trim();

@@ -4,8 +4,60 @@
 {% block title %}Daily Close{% endblock %}
 {% block content %}
 {{ collect_tabs('close') }}
-{# ONE reconciliation date for the whole screen: changing it reloads both the figures and the physical count for that day. #}
-<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+
+{% if summary.count %}
+<div class="card pending-card mb-4" id="pending-closures">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+      <div>
+        <h2 class="h5 mb-1">Pending Daily Closures</h2>
+        <div class="small text-muted">These days have money recorded that is not fully accounted for yet. They stay here until each one is.</div>
+      </div>
+      <div class="text-end">
+        <div class="small text-muted">Still to account for, all days</div>
+        <div class="fs-4 fw-bold num" id="pending-outstanding">{{ summary.outstanding | ugx }}</div>
+        <div class="small text-muted"><span id="pending-count">{{ summary.count }}</span> date{{ '' if summary.count == 1 else 's' }}</div>
+      </div>
+    </div>
+
+    <div class="d-none d-md-block table-responsive">
+      <table class="table align-middle mb-0" id="pending-table">
+        <thead><tr><th>Collection date</th><th class="text-end">Entries</th><th class="text-end">Total collected</th><th class="text-end">Accounted for</th><th class="text-end">Still to account for</th><th>Paid by</th><th></th></tr></thead>
+        <tbody>
+        {% for d in summary.days %}
+          <tr class="{{ 'table-active' if d.date == selected_date }}" data-date="{{ d.date.isoformat() }}">
+            <td class="text-nowrap fw-semibold">{{ d.date.strftime('%a %d %b %Y') }}<div class="small fw-normal text-muted">{{ d.label }}</div></td>
+            <td class="text-end">{{ d.entries }}</td>
+            <td class="text-end num">{{ d.total | ugx }}</td>
+            <td class="text-end num">{{ d.accounted | ugx }}</td>
+            <td class="text-end num fw-bold text-danger">{% if d.extra %}+{{ d.extra | ugx }} extra{% else %}{{ d.outstanding | ugx }}{% endif %}</td>
+            <td class="small">{% for label, amount, n in d.methods %}<div>{{ label }}: {{ amount | ugx }}</div>{% endfor %}</td>
+            <td class="text-end text-nowrap"><a class="btn btn-sm btn-success" href="{{ url_for('collections.session_close', date=d.date.isoformat()) }}">Reconcile</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="d-md-none">
+      {% for d in summary.days %}
+      <div class="mobile-row-card {{ 'border-success' if d.date == selected_date }}" data-date="{{ d.date.isoformat() }}">
+        <div class="mrc-top">
+          <div><div class="mrc-title">{{ d.date.strftime('%a %d %b %Y') }}</div><div class="mrc-meta">{{ d.label }} &middot; {{ d.entries }} entr{{ 'y' if d.entries == 1 else 'ies' }}</div></div>
+          <div class="mrc-amount text-danger">{% if d.extra %}+{{ d.extra | ugx }}{% else %}{{ d.outstanding | ugx }}{% endif %}</div>
+        </div>
+        <div class="mrc-meta">Collected {{ d.total | ugx }} &middot; accounted for {{ d.accounted | ugx }}</div>
+        <div class="mrc-meta">{% for label, amount, n in d.methods %}{{ label }} {{ amount | ugx }}{{ ' · ' if not loop.last }}{% endfor %}</div>
+        <div class="mrc-actions"><a class="btn btn-success w-100" href="{{ url_for('collections.session_close', date=d.date.isoformat()) }}">Reconcile</a></div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ONE reconciliation date for the whole screen: changing it reloads both the figures and what is accounted for on that day. #}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3" id="close-form-head">
   <h1 class="h4 mb-0">Daily Close</h1>
   <form method="get" class="d-flex align-items-end gap-2">
     <div>
@@ -16,6 +68,15 @@
   </form>
 </div>
 
+{% if totals.OVERALL %}
+<div class="alert {{ 'alert-success' if not status.pending else 'alert-warning' }} py-2" id="day-status">
+  <strong>{{ selected_date.strftime('%d %b %Y') }}: {{ status.label }}.</strong>
+  {% if status.pending and status.outstanding %}UGX {{ '{:,}'.format(status.outstanding) }} of the UGX {{ '{:,}'.format(status.total) }} recorded is not accounted for yet.{% endif %}
+  {% if status.extra %}UGX {{ '{:,}'.format(status.extra) }} more is accounted for than was recorded. Check for a contribution that was not entered.{% endif %}
+  {% if status.changed %}Entries were added or changed after this day was reconciled, so please check it again.{% endif %}
+  {% if status.status == 'ACCEPTED' %}Reason: {{ status.accepted_reason }}{% endif %}
+</div>
+{% endif %}
 
 <div class="row g-3">
   <div class="col-12 col-lg-5">
@@ -25,30 +86,89 @@
         <div class="d-flex justify-content-between border-bottom py-2"><span>Mukululo</span><strong>{{ totals.MUKULULO | ugx }}</strong></div>
         <div class="d-flex justify-content-between border-bottom py-2"><span>Friday</span><strong>{{ totals.FRIDAY | ugx }}</strong></div>
         <div class="d-flex justify-content-between border-bottom py-2"><span>Sunday</span><strong>{{ totals.SUNDAY | ugx }}</strong></div>
-        <div class="d-flex justify-content-between py-2"><span class="fw-bold">Grand total</span><strong class="fs-5">{{ totals.OVERALL | ugx }}</strong></div>
+        <div class="d-flex justify-content-between py-2"><span class="fw-bold">Grand total</span><strong class="fs-5" id="grand-total" data-total="{{ totals.OVERALL }}">{{ totals.OVERALL | ugx }}</strong></div>
       </div>
     </div>
+    <div class="card mt-3" id="day-entries">
+      <div class="card-header bg-white fw-semibold">Entries on this date <span class="text-muted fw-normal small">&middot; {{ entries | length }}</span></div>
+      {% if entries %}
+      <ul class="list-group list-group-flush">
+        {% for t in entries %}
+        <li class="list-group-item d-flex justify-content-between gap-2">
+          <div class="min-w-0"><div class="fw-semibold">{{ t.contributor.name }}</div>
+            <div class="small text-muted">{{ t.collection_type.value.title() }} &middot; {{ method_label(t.payment_method) }}</div></div>
+          <div class="num fw-semibold text-nowrap">{{ t.amount | ugx }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="card-body text-muted small">No entries on this date.</div>{% endif %}
+    </div>
   </div>
+
   <div class="col-12 col-lg-7">
     <div class="card">
-      <div class="card-header bg-white fw-semibold">Physical cash counted on {{ selected_date.strftime('%d %b %Y') }}</div>
+      <div class="card-header bg-white fw-semibold">Physical cash counted on {{ selected_date.strftime('%d %b %Y') }}, and where the rest is</div>
       <div class="card-body">
-        <form method="post" action="{{ url_for('collections.session_close', date=selected_date.isoformat()) }}">
+        <p class="small text-muted">Enter only what you have actually checked. Recording a contribution does not mean the money is in the safe. Leave a box at 0 if you have not verified it, and the date stays on the pending list.</p>
+        <form method="post" action="{{ url_for('collections.session_close', date=selected_date.isoformat()) }}" id="close-form">
           {{ form.hidden_tag() }}
           <input type="hidden" name="reconciliation_date" value="{{ selected_date.isoformat() }}">
           {{ field(form.physical_cash_counted) }}
+          <div class="mb-3"><label class="form-label" for="mobile_money_held">Still in Mobile Money (not withdrawn yet)</label>
+            <input class="form-control" id="mobile_money_held" name="mobile_money_held" inputmode="numeric" autocomplete="off" value="{{ existing.mobile_money_held if existing and existing.mobile_money_held is not none else '' }}" placeholder="0"></div>
+          <div class="mb-3"><label class="form-label" for="banked_direct">Paid straight into the bank</label>
+            <input class="form-control" id="banked_direct" name="banked_direct" inputmode="numeric" autocomplete="off" value="{{ existing.banked_direct if existing and existing.banked_direct is not none else '' }}" placeholder="0">
+            <div class="form-text">Must match a deposit recorded under Banking.</div></div>
+          <div class="mb-3"><label class="form-label" for="paid_out">Paid out before closing (an authorised disbursement)</label>
+            <input class="form-control" id="paid_out" name="paid_out" inputmode="numeric" autocomplete="off" value="{{ existing.paid_out if existing and existing.paid_out is not none else '' }}" placeholder="0">
+            <div class="form-text">Must match a disbursement recorded under Disburse.</div></div>
           {{ field(form.notes) }}
+          <div class="disburse-balance mb-3" aria-live="polite">
+            <div class="d-flex justify-content-between gap-2"><span>Accounted for</span><strong class="num" id="live-accounted">UGX 0</strong></div>
+            <div class="d-flex justify-content-between gap-2"><span>Still to account for</span><strong class="num" id="live-outstanding">UGX 0</strong></div>
+          </div>
           <button type="submit" class="btn btn-success btn-lg w-100">Save close</button>
         </form>
         {% if existing %}
         <hr>
-        <p class="mb-1">Status: <span class="badge text-bg-{{ 'success' if existing.status.value == 'BALANCED' else ('danger' if existing.status.value == 'SHORT' else 'warning') }}">{{ existing.status.value }}</span></p>
-        <p class="mb-0">Difference: {{ existing.difference | ugx }}</p>
+        <p class="mb-1">Cash count status: <span class="badge text-bg-{{ 'success' if existing.status.value == 'BALANCED' else ('danger' if existing.status.value == 'SHORT' else 'warning') }}">{{ existing.status.value }}</span></p>
+        <p class="mb-1">Cash difference: {{ existing.difference | ugx }}</p>
+        {% if existing.reconciled_at %}<p class="mb-0 small text-muted">Last reconciled {{ existing.reconciled_at | localtime('%d %b %Y %H:%M') }}{% if existing.reconciled_by %} by {{ existing.reconciled_by.display_name }}{% endif %}.</p>{% endif %}
         {% else %}
         <p class="text-muted small mt-3 mb-0">No daily close saved for this date yet.</p>
+        {% endif %}
+
+        {% if is_admin and existing and status.pending and status.has_close %}
+        <hr>
+        <form method="post" action="{{ url_for('collections.session_close', date=selected_date.isoformat()) }}" id="accept-form">
+          {{ form.hidden_tag() }}
+          <input type="hidden" name="reconciliation_date" value="{{ selected_date.isoformat() }}">
+          <input type="hidden" name="action" value="accept">
+          <label class="form-label small fw-semibold" for="accept_reason">Cannot be resolved? Accept the difference (Admin)</label>
+          <input class="form-control mb-2" id="accept_reason" name="accept_reason" maxlength="300" placeholder="Why this difference is accepted (required)">
+          <button type="submit" class="btn btn-outline-secondary btn-sm">Accept difference</button>
+          <div class="form-text">The difference stays on record and in the audit log. If entries change later, the day comes back to the list.</div>
+        </form>
         {% endif %}
       </div>
     </div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var total = parseInt((document.getElementById('grand-total') || {dataset: {}}).dataset.total || '0', 10);
+  var ids = ['physical_cash_counted', 'mobile_money_held', 'banked_direct', 'paid_out'];
+  function num(id) { var e = document.getElementById(id); return e ? (parseInt((e.value || '').replace(/[^0-9]/g, ''), 10) || 0) : 0; }
+  function fmt(n) { return 'UGX ' + n.toLocaleString('en-US'); }
+  function live() {
+    var acc = ids.reduce(function (s, id) { return s + num(id); }, 0), left = total - acc;
+    document.getElementById('live-accounted').textContent = fmt(acc);
+    document.getElementById('live-outstanding').textContent = left >= 0 ? fmt(left) : fmt(-left) + ' extra';
+  }
+  ids.forEach(function (id) { var e = document.getElementById(id); if (e) { e.addEventListener('input', live); } });
+  live();
+})();
+</script>
 {% endblock %}

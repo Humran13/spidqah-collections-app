@@ -3,6 +3,7 @@ from wtforms import StringField, SelectField, DateField, TextAreaField, IntegerF
 from wtforms.validators import DataRequired, Optional, Length, NumberRange
 
 COLLECTION_TYPE_CHOICES = [("MUKULULO", "Mukululo"), ("FRIDAY", "Friday"), ("SUNDAY", "Sunday")]
+RECEIPT_CHOICES = [("CASH", "Cash"), ("MOBILE_MONEY", "Mobile money"), ("BANK", "Bank"), ("OTHER", "Other")]
 
 
 class HistoricalEntryForm(FlaskForm):
@@ -19,6 +20,7 @@ class EditTransactionForm(FlaskForm):
     collection_type = SelectField("Collection", choices=COLLECTION_TYPE_CHOICES, validators=[DataRequired()])
     amount = StringField("Amount (UGX)", validators=[DataRequired()])
     note = StringField("Note", validators=[Optional(), Length(max=500)])
+    payment_method = SelectField("How was it paid?", choices=[("", "Not stated")] + RECEIPT_CHOICES, validators=[Optional()])
     reason = TextAreaField("Reason for change", validators=[Optional(), Length(max=500)])
 
 
@@ -29,5 +31,5 @@ class VoidTransactionForm(FlaskForm):
 
 
 class SessionCloseForm(FlaskForm):
-    physical_cash_counted = StringField("Physical cash counted (UGX)", validators=[DataRequired()])
+    physical_cash_counted = StringField("Cash counted (UGX) - enter 0 if none", validators=[DataRequired()])
     notes = TextAreaField("Notes", validators=[Optional(), Length(max=1000)])
