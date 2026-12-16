@@ -32,7 +32,7 @@
   {{ tile(url_for('reports.awaiting_banking_report'), 'bi-hourglass-split', 'Awaiting Banking', 'Current position') }}
   {{ tile(url_for('reports.bank_reconciliation_report'), 'bi-check2-circle', 'Bank Reconciliation', 'Bank balance checks') }}
   {% if role in ['ADMIN', 'DATA_ENTRY'] %}
-  {{ tile(url_for('reports.daily_reconciliation'), 'bi-cash-coin', 'Daily Reconciliation', 'Daily physical cash closings') }}
+  {{ tile(url_for('reports.daily_reconciliation'), 'bi-cash-coin', 'Daily Reconciliation', 'Daily closings: cash, Mobile Money, bank') }}
   {% endif %}
 </div>
 

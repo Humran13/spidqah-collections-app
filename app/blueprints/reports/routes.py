@@ -168,15 +168,20 @@ def daily_reconciliation():
             r["date"].isoformat(), r["mukululo"], r["friday"], r["sunday"], r["expected"],
             r["physical"], r["difference"], r["status"], r["closed_by"],
             r["closed_at"].strftime("%Y-%m-%d %H:%M") if r["closed_at"] else "", r["notes"],
+            r["mobile"], r["banked"], r["paid_out"], r["accounted"], r["personal"],
+            r["accepted_by"], r["accepted_reason"],
         ] for r in rows]
         body.append([
             "GRAND TOTAL", summary["mukululo"], summary["friday"], summary["sunday"],
             summary["expected"], summary["physical"], summary["net_difference"], "", "", "", "",
+            summary["mobile"], summary["banked"], summary["paid_out"], summary["accounted"], summary["personal"], "", "",
         ])
         return csv_response(
             "daily_reconciliation.csv",
-            ["Collection Date", "Mukululo", "Friday", "Sunday", "Expected Cash", "Physical Count",
-             "Difference", "Status", "Closed By", "Closed At", "Notes"],
+            ["Collection Date", "Mukululo", "Friday", "Sunday", "Expected", "Physical Count",
+             "Difference", "Status", "Closed By", "Closed At", "Notes", "Org Mobile Money", "Banked Directly",
+             "Paid Out (Authorised)", "Accounted For", "Still In Personal Wallet (Not Counted)",
+             "Accepted By", "Accepted Reason"],
             body,
         )
 

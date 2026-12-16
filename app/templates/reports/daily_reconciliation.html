@@ -4,8 +4,9 @@
 {% block content %}
 <h1 class="h4 mb-1">Daily Reconciliation</h1>
 <p class="text-muted small mb-3">
-  Physical cash closings: each Daily Close compares the cash the system expected for that day with the cash that was counted.
-  This is <strong>not</strong> the bank position - see Bank Reconciliation for that.
+  Each Daily Close compares what was recorded for the day with everything that is accounted for: cash counted, money in an authorised
+  organisation Mobile Money account, money paid into the bank and authorised disbursements. Money still in a personal wallet is shown
+  separately and is <strong>not</strong> counted. This is not the bank position - see Bank Reconciliation for that.
 </p>
 
 {% include "reports/_date_range_form.html" %}
@@ -27,9 +28,25 @@
   <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Total over</div><div class="fw-semibold">{{ summary.total_over | ugx }}</div></div></div>
 </div>
 
+<div class="row row-cols-2 row-cols-md-5 g-2 mb-2" id="recon-accounted">
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Total accounted for</div><div class="fw-semibold">{{ summary.accounted | ugx }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Organisation Mobile Money</div><div class="fw-semibold">{{ summary.mobile | ugx }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Paid into the bank</div><div class="fw-semibold">{{ summary.banked | ugx }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Authorised disbursements</div><div class="fw-semibold">{{ summary.paid_out | ugx }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100 {{ 'border-danger' if summary.personal }}"><div class="small text-muted">In personal wallets (not counted)</div><div class="fw-semibold">{{ summary.personal | ugx }}</div></div></div>
+</div>
+
+<div class="row row-cols-2 row-cols-md-3 g-2 mb-3" id="recon-flags">
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted"><i class="bi bi-person-check"></i> Days accepted by Admin</div><div class="fw-semibold">{{ summary.accepted }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted">Accepted difference (still on record)</div><div class="fw-semibold">{{ summary.accepted_difference | sugx }}</div></div></div>
+  <div class="col"><div class="card card-body py-2 h-100"><div class="small text-muted"><i class="bi bi-pencil-square"></i> Changed after reconciling</div><div class="fw-semibold">{{ summary.changed }}</div></div></div>
+</div>
+
 {% macro status_badge(status) -%}
   {% if status == 'BALANCED' %}<span class="badge text-bg-success"><i class="bi bi-check-circle"></i> Balanced</span>
   {% elif status == 'SHORT' %}<span class="badge text-bg-danger"><i class="bi bi-arrow-down-circle"></i> Short</span>
+  {% elif status == 'ACCEPTED' %}<span class="badge text-bg-secondary"><i class="bi bi-person-check"></i> Accepted by Admin</span>
+  {% elif status == 'CHANGED' %}<span class="badge text-bg-warning"><i class="bi bi-pencil-square"></i> Changed after reconciling</span>
   {% else %}<span class="badge text-bg-warning"><i class="bi bi-arrow-up-circle"></i> Over</span>{% endif %}
 {%- endmacro %}
 
@@ -55,7 +72,14 @@
     <div class="mt-2 small border-top pt-2">
       <div class="d-flex justify-content-between"><span>Expected</span><span class="fw-semibold">{{ r.expected | ugx }}</span></div>
       <div class="d-flex justify-content-between"><span>Physical count</span><span class="fw-semibold">{{ r.physical | ugx }}</span></div>
+      {% if r.mobile %}<div class="d-flex justify-content-between"><span>Organisation Mobile Money{% if r.org_account %} ({{ r.org_account }}){% endif %}</span><span class="fw-semibold">{{ r.mobile | ugx }}</span></div>{% endif %}
+      {% if r.banked %}<div class="d-flex justify-content-between"><span>Paid into the bank</span><span class="fw-semibold">{{ r.banked | ugx }}</span></div>{% endif %}
+      {% if r.paid_out %}<div class="d-flex justify-content-between"><span>Authorised disbursement</span><span class="fw-semibold">{{ r.paid_out | ugx }}</span></div>{% endif %}
+      <div class="d-flex justify-content-between"><span>Accounted for</span><span class="fw-bold">{{ r.accounted | ugx }}</span></div>
+      {% if r.personal %}<div class="d-flex justify-content-between text-danger"><span>Still in a personal wallet (not counted)</span><span class="fw-semibold">{{ r.personal | ugx }}</span></div>{% endif %}
     </div>
+    {% if r.accepted %}<div class="small mt-1"><span class="text-muted">Accepted by {{ r.accepted_by or 'Admin' }}:</span> {{ r.accepted_reason }}</div>{% endif %}
+    {% if r.acceptance_voided %}<div class="small mt-1 text-muted">An earlier Admin acceptance no longer applies: the entries changed.</div>{% endif %}
     <div class="small text-muted mt-2">Closed by {{ r.closed_by or "-" }} &middot; {{ r.closed_at | localtime("%d %b %Y, %I:%M %p") }}</div>
     {% if r.notes %}<div class="small mt-1"><span class="text-muted">Note:</span> {{ r.notes }}</div>{% endif %}
     <div class="mt-2"><a class="btn btn-outline-secondary btn-sm py-2 w-100" href="{{ url_for('collections.session_close', date=r.date.isoformat()) }}">Open Daily Close</a></div>
@@ -77,7 +101,12 @@
           <th class="text-end">Sunday</th>
           <th class="text-end">Expected</th>
           <th class="text-end">Physical count</th>
+          <th class="text-end">Org. Mobile Money</th>
+          <th class="text-end">Banked</th>
+          <th class="text-end">Paid out</th>
+          <th class="text-end">Accounted for</th>
           <th class="text-end">Difference</th>
+          <th class="text-end">Personal wallet</th>
           <th>Status</th>
           <th>Closed by</th>
           <th>Closed at</th>
@@ -93,8 +122,13 @@
           <td class="text-end text-nowrap">{{ r.sunday | ugx }}</td>
           <td class="text-end text-nowrap fw-semibold">{{ r.expected | ugx }}</td>
           <td class="text-end text-nowrap fw-semibold">{{ r.physical | ugx }}</td>
+          <td class="text-end text-nowrap" {% if r.org_account %}title="{{ r.org_account }}"{% endif %}>{{ r.mobile | ugx }}</td>
+          <td class="text-end text-nowrap">{{ r.banked | ugx }}</td>
+          <td class="text-end text-nowrap">{{ r.paid_out | ugx }}</td>
+          <td class="text-end text-nowrap fw-semibold">{{ r.accounted | ugx }}</td>
           <td class="text-end text-nowrap fw-bold">{{ r.difference | sugx }}</td>
-          <td>{{ status_badge(r.status) }}</td>
+          <td class="text-end text-nowrap {{ 'text-danger fw-semibold' if r.personal }}">{{ r.personal | ugx }}</td>
+          <td>{{ status_badge(r.status) }}{% if r.accepted %}<div class="small text-muted" title="{{ r.accepted_reason }}">{{ r.accepted_by or 'Admin' }}: {{ r.accepted_reason[:40] }}</div>{% endif %}</td>
           <td class="small">{{ r.closed_by or "-" }}</td>
           <td class="small text-nowrap">{{ r.closed_at | localtime("%d %b %Y, %I:%M %p") }}</td>
           <td class="small text-muted" style="max-width: 14rem;" title="{{ r.notes }}">
@@ -102,7 +136,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="11" class="text-center text-muted py-4">No Daily Closes in this period.</td></tr>
+        <tr><td colspan="16" class="text-center text-muted py-4">No Daily Closes in this period.</td></tr>
         {% endfor %}
       </tbody>
     </table>

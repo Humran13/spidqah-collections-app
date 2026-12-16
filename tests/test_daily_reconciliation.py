@@ -25,8 +25,10 @@ OCT1 = date(2026, 10, 1)
 OCT2 = date(2026, 10, 2)
 SEP25 = date(2026, 9, 25)
 REPORT = "/reports/daily-reconciliation"
-CSV_HEADER = ["Collection Date", "Mukululo", "Friday", "Sunday", "Expected Cash", "Physical Count",
-              "Difference", "Status", "Closed By", "Closed At", "Notes"]
+CSV_HEADER = ["Collection Date", "Mukululo", "Friday", "Sunday", "Expected", "Physical Count",
+              "Difference", "Status", "Closed By", "Closed At", "Notes", "Org Mobile Money", "Banked Directly",
+              "Paid Out (Authorised)", "Accounted For", "Still In Personal Wallet (Not Counted)",
+              "Accepted By", "Accepted Reason"]
 
 
 @pytest.fixture()
@@ -113,7 +115,7 @@ class TestRouteAndNavigation:
         html = client.get("/reports/").data.decode()
         assert 'href="/reports/daily-reconciliation"' in html
         assert "Daily Reconciliation" in html
-        assert "physical cash closings" in html
+        assert "Daily closings" in html
         assert 'href="/reports/bank-reconciliation"' in html  # still present, unchanged
 
     def test_bank_reconciliation_still_separate_and_working(self, client, people, closes):

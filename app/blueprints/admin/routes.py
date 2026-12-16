@@ -15,6 +15,7 @@ from app.models import (
     AuditAction,
 )
 from app.services.audit import log_audit
+from app.services import close_reconciliation
 from app.services.settings import get_go_live_date, set_go_live_date, set_setting, get_setting, ORG_NAME_KEY
 from app.utils import roles_required, parse_amount_ugx_allow_zero
 from app.blueprints.admin.forms import UserForm, HistoricalTotalForm, UnlockForm, SettingsForm, MergeContributorForm, PwaSettingsForm
@@ -277,12 +278,18 @@ def settings():
     if request.method == "GET":
         form.org_name.data = get_setting(ORG_NAME_KEY, "SPIDQAH")
         form.go_live_date.data = get_go_live_date()
+        form.org_mobile_money_accounts.data = "\n".join(close_reconciliation.authorised_mobile_accounts())
 
     if form.validate_on_submit():
         before = {"go_live_date": get_go_live_date().isoformat(), "org_name": get_setting(ORG_NAME_KEY)}
         set_setting(ORG_NAME_KEY, form.org_name.data.strip(), user_id=current_user.id)
         set_go_live_date(form.go_live_date.data, user_id=current_user.id)
         after = {"go_live_date": form.go_live_date.data.isoformat(), "org_name": form.org_name.data.strip()}
+        if "org_mobile_money_accounts" in request.form:      # only when the field was submitted: never blank it by omission
+            before["org_mobile_money_accounts"] = close_reconciliation.authorised_mobile_accounts()
+            accounts = close_reconciliation.parse_accounts(form.org_mobile_money_accounts.data)
+            set_setting(close_reconciliation.ORG_MM_ACCOUNTS_KEY, "\n".join(accounts), user_id=current_user.id)
+            after["org_mobile_money_accounts"] = accounts
         log_audit("AppSetting", None, AuditAction.EDIT, before=before, after=after)
         db.session.commit()
         flash("Settings updated.", "success")

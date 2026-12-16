@@ -13,6 +13,7 @@ from app.models import (AuditLog, BankAdjustment, BankAccount, BankDeposit, Coll
                         MukululoSourceType, TransactionStatus)
 from app.services import close_reconciliation as cr
 from app.services import mukululo_fund as mf
+from app.services.settings import set_setting
 from app.services.pooled_cash import overall_awaiting_banking
 from app.utils import KAMPALA_TZ, today_local
 from tests.conftest import login, make_user
@@ -30,9 +31,22 @@ def give(db, user, who, d, amount, method=None, t=CollectionType.MUKULULO, backe
     return row
 
 
-def reconcile(db, user, day, cash, mobile=None, banked=None, paid=None, notes=None):
+MM_ACCOUNT = "Test Org MoMo"
+
+
+@pytest.fixture()
+def org_mm(db):
+    """An Admin-registered, authorised organisation Mobile Money account."""
+    set_setting(cr.ORG_MM_ACCOUNTS_KEY, MM_ACCOUNT)
+    db.session.commit()
+    return MM_ACCOUNT
+
+
+def reconcile(db, user, day, cash, mobile=None, banked=None, paid=None, notes=None, org=None, account=MM_ACCOUNT):
+    """``mobile`` = money still in a PERSONAL wallet (not counted); ``org`` = in an authorised organisation account."""
     row, st = cr.save_reconciliation(day, user, str(cash), None if mobile is None else str(mobile),
-                                     None if banked is None else str(banked), None if paid is None else str(paid), notes)
+                                     None if banked is None else str(banked), None if paid is None else str(paid), notes,
+                                     org_mobile_raw=None if org is None else str(org), org_account=account)
     db.session.commit()
     return st
 
@@ -104,21 +118,21 @@ class TestReconciling:
         assert st.status == "SHORT" and st.outstanding == 10_000 and st.pending
         assert cr.pending_count(LATER) == 1
 
-    def test_partial_then_complete_reconciliation(self, db, admin_user, alice):
+    def test_partial_then_complete_reconciliation(self, db, admin_user, alice, org_mm):
         give(db, admin_user, alice, D1, 10_000, "MOBILE_MONEY")
         st = reconcile(db, admin_user, D1, 3_000)
         assert st.pending and st.outstanding == 7_000 and st.label == "Partly accounted for"
-        st = reconcile(db, admin_user, D1, 3_000, mobile=7_000)                 # verified the rest is still in the wallet
+        st = reconcile(db, admin_user, D1, 3_000, org=7_000)                    # verified the rest is in the organisation account
         assert st.status == "RECONCILED" and not st.pending and cr.pending_count(LATER) == 0
         row = CollectionSession.query.filter_by(date=D1).one()
         assert row.reconciled_at is not None and row.reconciled_by_id == admin_user.id and row.date == D1   # two separate dates
         assert row.reconciled_at.date() != D1
 
-    def test_withdrawing_the_money_and_counting_it_completes_the_date(self, db, admin_user, alice):
+    def test_withdrawing_the_money_and_counting_it_completes_the_date(self, db, admin_user, alice, org_mm):
         give(db, admin_user, alice, D1, 10_000, "MOBILE_MONEY")
-        reconcile(db, admin_user, D1, 0, mobile=10_000)
+        reconcile(db, admin_user, D1, 0, org=10_000)
         assert cr.pending_count(LATER) == 0
-        st = reconcile(db, admin_user, D1, 10_000, mobile=0)                    # later withdrawn and put in the safe
+        st = reconcile(db, admin_user, D1, 10_000, org=0)                       # later withdrawn and put in the safe
         assert st.status == "RECONCILED" and cr.pending_count(LATER) == 0
 
     def test_a_partial_save_keeps_the_date_and_the_combined_outstanding_falls(self, db, admin_user, alice):
@@ -140,14 +154,14 @@ class TestReconciling:
                            "reconciliation_date": D1.isoformat()})
         assert CollectionSession.query.count() == 0 and resp.status_code == 200
 
-    def test_late_added_entry_on_a_reconciled_date_flags_it_again(self, db, admin_user, alice):
+    def test_late_added_entry_on_a_reconciled_date_flags_it_again(self, db, admin_user, alice, org_mm):
         give(db, admin_user, alice, D1, 10_000)
         assert reconcile(db, admin_user, D1, 10_000).status == "RECONCILED"
         assert cr.pending_count(LATER) == 0
         give(db, admin_user, alice, D1, 2_500, "MOBILE_MONEY")                  # added later, snapshot not refreshed
         [d] = cr.pending_days(LATER)
         assert d.changed and d.status == "SHORT" and d.outstanding == 2_500
-        assert reconcile(db, admin_user, D1, 10_000, mobile=2_500).status == "RECONCILED"
+        assert reconcile(db, admin_user, D1, 10_000, org=2_500).status == "RECONCILED"
         assert cr.pending_count(LATER) == 0
 
     def test_a_voided_entry_on_a_reconciled_date_shows_extra_counted(self, client, db, admin_user, alice):
@@ -294,15 +308,15 @@ class TestDashboardAndPage:
         bar = html[html.index("Collect</a>") - 200:html.index("close-badge")]
         assert bar.index("Collect") < bar.index("Disburse") < bar.index("Close day")
 
-    def test_badge_updates_after_reconciliation_and_not_on_partial(self, client, db, admin_user, alice):
+    def test_badge_updates_after_reconciliation_and_not_on_partial(self, client, db, admin_user, alice, org_mm):
         login(client, "admin1")
         give(db, admin_user, alice, D1, 10_000)
         give(db, admin_user, alice, D2, 5_000)
         assert self.badge(client) == 2
         client.post(f"/collections/session?date={D1.isoformat()}", data={"physical_cash_counted": "4000", "reconciliation_date": D1.isoformat()})
         assert self.badge(client) == 2                                          # partial: still outstanding
-        client.post(f"/collections/session?date={D1.isoformat()}", data={"physical_cash_counted": "4000", "mobile_money_held": "6000",
-                    "reconciliation_date": D1.isoformat()})
+        client.post(f"/collections/session?date={D1.isoformat()}", data={"physical_cash_counted": "4000", "mobile_money_org": "6000",
+                    "mobile_money_org_account": MM_ACCOUNT, "reconciliation_date": D1.isoformat()})
         assert self.badge(client) == 1
 
     def test_badge_survives_a_new_day_and_is_for_admin_and_data_entry_only(self, client, db, admin_user, data_entry_user, collector_user, alice, monkeypatch):

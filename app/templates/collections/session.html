@@ -26,11 +26,11 @@
         <tbody>
         {% for d in summary.days %}
           <tr class="{{ 'table-active' if d.date == selected_date }}" data-date="{{ d.date.isoformat() }}">
-            <td class="text-nowrap fw-semibold">{{ d.date.strftime('%a %d %b %Y') }}<div class="small fw-normal text-muted">{{ d.label }}</div></td>
+            <td class="text-nowrap fw-semibold">{{ d.date.strftime('%a %d %b %Y') }}<div class="small fw-normal text-muted">{{ d.label }}</div>{% if d.personal %}<div class="small fw-normal text-danger">{{ d.personal | ugx }} still in a personal wallet</div>{% endif %}</td>
             <td class="text-end">{{ d.entries }}</td>
             <td class="text-end num">{{ d.total | ugx }}</td>
             <td class="text-end num">{{ d.accounted | ugx }}</td>
-            <td class="text-end num fw-bold text-danger">{% if d.extra %}+{{ d.extra | ugx }} extra{% else %}{{ d.outstanding | ugx }}{% endif %}</td>
+            <td class="text-end num fw-bold text-danger">{% if d.extra %}+{{ d.extra | ugx }} extra{% elif d.status == 'CHANGED' %}Check entries{% else %}{{ d.outstanding | ugx }}{% endif %}</td>
             <td class="small">{% for label, amount, n in d.methods %}<div>{{ label }}: {{ amount | ugx }}</div>{% endfor %}</td>
             <td class="text-end text-nowrap"><a class="btn btn-sm btn-success" href="{{ url_for('collections.session_close', date=d.date.isoformat()) }}">Reconcile</a></td>
           </tr>
@@ -44,14 +44,64 @@
       <div class="mobile-row-card {{ 'border-success' if d.date == selected_date }}" data-date="{{ d.date.isoformat() }}">
         <div class="mrc-top">
           <div><div class="mrc-title">{{ d.date.strftime('%a %d %b %Y') }}</div><div class="mrc-meta">{{ d.label }} &middot; {{ d.entries }} entr{{ 'y' if d.entries == 1 else 'ies' }}</div></div>
-          <div class="mrc-amount text-danger">{% if d.extra %}+{{ d.extra | ugx }}{% else %}{{ d.outstanding | ugx }}{% endif %}</div>
+          <div class="mrc-amount text-danger">{% if d.extra %}+{{ d.extra | ugx }}{% elif d.status == 'CHANGED' %}Check entries{% else %}{{ d.outstanding | ugx }}{% endif %}</div>
         </div>
         <div class="mrc-meta">Collected {{ d.total | ugx }} &middot; accounted for {{ d.accounted | ugx }}</div>
+        {% if d.personal %}<div class="mrc-meta text-danger">{{ d.personal | ugx }} still in a personal wallet</div>{% endif %}
         <div class="mrc-meta">{% for label, amount, n in d.methods %}{{ label }} {{ amount | ugx }}{{ ' · ' if not loop.last }}{% endfor %}</div>
         <div class="mrc-actions"><a class="btn btn-success w-100" href="{{ url_for('collections.session_close', date=d.date.isoformat()) }}">Reconcile</a></div>
       </div>
       {% endfor %}
     </div>
+  </div>
+</div>
+{% endif %}
+
+{# Today is shown on its own: it is not overdue, so it never feeds the red badge. It joins the pending list tomorrow if it is still not fully accounted for. #}
+<div class="card mb-4 {{ 'border-success' if selected_date == today_date }}" id="today-card">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+      <div>
+        <h2 class="h5 mb-1">Today&rsquo;s collections</h2>
+        <div class="text-muted">{{ today_date.strftime('%a %d %b %Y') }}</div>
+      </div>
+      {% if today.entries %}
+      <a class="btn btn-success" href="{{ url_for('collections.session_close', date=today_date.isoformat()) }}" id="today-close-link">{{ 'Review today' if today.has_close else 'Close today' }}</a>
+      {% endif %}
+    </div>
+    {% if today.entries %}
+    <div class="row g-2 mt-2 text-center text-md-start">
+      <div class="col-4"><div class="small text-muted">Collected</div><div class="fw-bold num" id="today-total">{{ today.total | ugx }}</div></div>
+      <div class="col-4"><div class="small text-muted">Accounted for</div><div class="fw-bold num" id="today-accounted">{{ today.accounted | ugx }}</div></div>
+      <div class="col-4"><div class="small text-muted">Still to account for</div><div class="fw-bold num {{ 'text-danger' if today.outstanding }}" id="today-outstanding">{{ today.outstanding | ugx }}</div></div>
+    </div>
+    <div class="small text-muted mt-2">{{ today.entries }} entr{{ 'y' if today.entries == 1 else 'ies' }} &middot; {{ today.label }}{% for label, amount, n in today.methods %}{{ ' · ' if loop.first else ', ' }}{{ label }} {{ amount | ugx }}{% endfor %}</div>
+    <div class="small text-muted">Today is not overdue and is not in the red count. If it is still not fully accounted for tomorrow, it joins the pending list above.</div>
+    {% else %}
+    <div class="text-muted small mt-2" id="today-none">No collections recorded today yet.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if accepted %}
+<div class="card mb-4" id="accepted-card">
+  <div class="card-body">
+    <h2 class="h5 mb-1">Differences accepted by Admin</h2>
+    <div class="small text-muted mb-2">These dates are <strong>not balanced</strong>. An Admin accepted the difference, so they are not counted in the red badge, but the difference stays on record and in the reports. If the entries change, the date comes back to the pending list.</div>
+    <ul class="list-group list-group-flush">
+      {% for d in accepted %}
+      <li class="list-group-item px-0" data-date="{{ d.date.isoformat() }}">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+          <div><span class="fw-semibold">{{ d.date.strftime('%a %d %b %Y') }}</span>
+            <span class="badge text-bg-secondary ms-1">Accepted difference</span></div>
+          <div class="num fw-bold">{{ d.difference | sugx }}</div>
+        </div>
+        <div class="small text-muted">Collected {{ d.total | ugx }} &middot; accounted for {{ d.accounted | ugx }}</div>
+        <div class="small">Reason: {{ d.accepted_reason }}</div>
+        <div class="small text-muted">Accepted{% if d.accepted_by %} by {{ d.accepted_by }}{% endif %}{% if d.accepted_at %} on {{ d.accepted_at | localtime('%d %b %Y %H:%M') }}{% endif %} &middot; <a href="{{ url_for('collections.session_close', date=d.date.isoformat()) }}">Open</a></div>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
 </div>
 {% endif %}
@@ -69,12 +119,21 @@
 </div>
 
 {% if totals.OVERALL %}
-<div class="alert {{ 'alert-success' if not status.pending else 'alert-warning' }} py-2" id="day-status">
+{% set cls = 'alert-success' if status.status == 'RECONCILED' else ('alert-secondary' if status.accepted else 'alert-warning') %}
+<div class="alert {{ cls }} py-2" id="day-status" data-status="{{ status.status }}">
+  {% if status.accepted %}
+  <strong>{{ selected_date.strftime('%d %b %Y') }}: Difference accepted by Admin &mdash; not balanced.</strong>
+  UGX {{ '{:,}'.format(status.difference | abs) }} {{ 'short' if status.difference < 0 else 'extra' }} stays on record.
+  Reason: {{ status.accepted_reason }}.
+  {% if status.accepted_by %}Accepted by {{ status.accepted_by }}{% if status.accepted_at %} on {{ status.accepted_at | localtime('%d %b %Y %H:%M') }}{% endif %}.{% endif %}
+  {% else %}
   <strong>{{ selected_date.strftime('%d %b %Y') }}: {{ status.label }}.</strong>
   {% if status.pending and status.outstanding %}UGX {{ '{:,}'.format(status.outstanding) }} of the UGX {{ '{:,}'.format(status.total) }} recorded is not accounted for yet.{% endif %}
   {% if status.extra %}UGX {{ '{:,}'.format(status.extra) }} more is accounted for than was recorded. Check for a contribution that was not entered.{% endif %}
-  {% if status.changed %}Entries were added or changed after this day was reconciled, so please check it again.{% endif %}
-  {% if status.status == 'ACCEPTED' %}Reason: {{ status.accepted_reason }}{% endif %}
+  {% if status.changed %}Entries were added, changed or replaced after this day was reconciled, so please check it again.{% endif %}
+  {% if status.acceptance_voided %}An Admin had accepted a difference on this date, but that no longer applies because the entries or amounts changed.{% endif %}
+  {% endif %}
+  {% if status.personal %}<div class="mt-1">UGX {{ '{:,}'.format(status.personal) }} is still in a personal Mobile Money wallet. It is not counted: it stays outstanding until it is moved to an organisation account, banked or counted into the safe.</div>{% endif %}
 </div>
 {% endif %}
 
@@ -114,8 +173,23 @@
           {{ form.hidden_tag() }}
           <input type="hidden" name="reconciliation_date" value="{{ selected_date.isoformat() }}">
           {{ field(form.physical_cash_counted) }}
-          <div class="mb-3"><label class="form-label" for="mobile_money_held">Still in Mobile Money (not withdrawn yet)</label>
-            <input class="form-control" id="mobile_money_held" name="mobile_money_held" inputmode="numeric" autocomplete="off" value="{{ existing.mobile_money_held if existing and existing.mobile_money_held is not none else '' }}" placeholder="0"></div>
+          <div class="mb-3"><label class="form-label" for="mobile_money_org">In an organisation Mobile Money account</label>
+            {% if mm_accounts %}
+            <div class="row g-2">
+              <div class="col-12 col-sm-6"><input class="form-control" id="mobile_money_org" name="mobile_money_org" inputmode="numeric" autocomplete="off" value="{{ existing.mobile_money_org if existing and existing.mobile_money_org is not none else '' }}" placeholder="0"></div>
+              <div class="col-12 col-sm-6"><select class="form-select" id="mobile_money_org_account" name="mobile_money_org_account" aria-label="Which organisation account">
+                <option value="">Which account?</option>
+                {% for a in mm_accounts %}<option value="{{ a }}" {{ 'selected' if existing and existing.mobile_money_org_account == a }}>{{ a }}</option>{% endfor %}
+              </select></div>
+            </div>
+            <div class="form-text">Counts as accounted for. Only accounts the organisation has authorised can be chosen.</div>
+            {% else %}
+            <input class="form-control" id="mobile_money_org" name="mobile_money_org_disabled" value="" placeholder="0" disabled>
+            <div class="form-text">No organisation Mobile Money account is registered, so Mobile Money cannot be counted as accounted for.{% if is_admin %} <a href="{{ url_for('admin.settings') }}">Add one in Settings</a>.{% else %} Ask an Admin to add one in Settings.{% endif %}</div>
+            {% endif %}</div>
+          <div class="mb-3"><label class="form-label" for="mobile_money_held">Still in a personal Mobile Money wallet</label>
+            <input class="form-control" id="mobile_money_held" name="mobile_money_held" inputmode="numeric" autocomplete="off" value="{{ existing.mobile_money_held if existing and existing.mobile_money_held is not none else '' }}" placeholder="0">
+            <div class="form-text"><strong>Not counted.</strong> Money in someone&rsquo;s own wallet is not secured. Write it down here so it is followed up; it stays outstanding until it is moved to the organisation account, banked or counted into the safe.</div></div>
           <div class="mb-3"><label class="form-label" for="banked_direct">Paid straight into the bank</label>
             <input class="form-control" id="banked_direct" name="banked_direct" inputmode="numeric" autocomplete="off" value="{{ existing.banked_direct if existing and existing.banked_direct is not none else '' }}" placeholder="0">
             <div class="form-text">Must match a deposit recorded under Banking.</div></div>
@@ -126,13 +200,14 @@
           <div class="disburse-balance mb-3" aria-live="polite">
             <div class="d-flex justify-content-between gap-2"><span>Accounted for</span><strong class="num" id="live-accounted">UGX 0</strong></div>
             <div class="d-flex justify-content-between gap-2"><span>Still to account for</span><strong class="num" id="live-outstanding">UGX 0</strong></div>
+            <div id="live-personal-row" hidden><div class="d-flex justify-content-between gap-2 text-danger"><span>Of this, still in a personal wallet</span><strong class="num" id="live-personal">UGX 0</strong></div></div>
           </div>
           <button type="submit" class="btn btn-success btn-lg w-100">Save close</button>
         </form>
         {% if existing %}
         <hr>
-        <p class="mb-1">Cash count status: <span class="badge text-bg-{{ 'success' if existing.status.value == 'BALANCED' else ('danger' if existing.status.value == 'SHORT' else 'warning') }}">{{ existing.status.value }}</span></p>
-        <p class="mb-1">Cash difference: {{ existing.difference | ugx }}</p>
+        <p class="mb-1">Cash count only: <span class="badge text-bg-{{ 'success' if existing.status.value == 'BALANCED' else ('danger' if existing.status.value == 'SHORT' else 'warning') }}">{{ existing.status.value }}</span></p>
+        <p class="mb-1">Cash difference: {{ existing.difference | sugx }} <span class="small text-muted">(cash against the day&rsquo;s whole total; the status above uses everything accounted for)</span></p>
         {% if existing.reconciled_at %}<p class="mb-0 small text-muted">Last reconciled {{ existing.reconciled_at | localtime('%d %b %Y %H:%M') }}{% if existing.reconciled_by %} by {{ existing.reconciled_by.display_name }}{% endif %}.</p>{% endif %}
         {% else %}
         <p class="text-muted small mt-3 mb-0">No daily close saved for this date yet.</p>
@@ -159,15 +234,18 @@
 <script>
 (function () {
   var total = parseInt((document.getElementById('grand-total') || {dataset: {}}).dataset.total || '0', 10);
-  var ids = ['physical_cash_counted', 'mobile_money_held', 'banked_direct', 'paid_out'];
+  var ids = ['physical_cash_counted', 'mobile_money_org', 'banked_direct', 'paid_out'];     // a personal wallet is NOT counted
   function num(id) { var e = document.getElementById(id); return e ? (parseInt((e.value || '').replace(/[^0-9]/g, ''), 10) || 0) : 0; }
   function fmt(n) { return 'UGX ' + n.toLocaleString('en-US'); }
   function live() {
     var acc = ids.reduce(function (s, id) { return s + num(id); }, 0), left = total - acc;
     document.getElementById('live-accounted').textContent = fmt(acc);
     document.getElementById('live-outstanding').textContent = left >= 0 ? fmt(left) : fmt(-left) + ' extra';
+    var pw = num('mobile_money_held'), row = document.getElementById('live-personal-row');
+    row.hidden = !(pw > 0 && left > 0);
+    document.getElementById('live-personal').textContent = fmt(Math.min(pw, Math.max(left, 0)));
   }
-  ids.forEach(function (id) { var e = document.getElementById(id); if (e) { e.addEventListener('input', live); } });
+  ids.concat(['mobile_money_held']).forEach(function (id) { var e = document.getElementById(id); if (e) { e.addEventListener('input', live); } });
   live();
 })();
 </script>

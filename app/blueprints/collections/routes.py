@@ -434,7 +434,9 @@ def session_close():
     def render():
         return render_template("collections/session.html", form=form, selected_date=selected_date, totals=totals,
                                existing=existing, summary=cr.pending_summary(), status=cr.status_for(selected_date),
-                               entries=cr.entries_for(selected_date), is_admin=is_admin, method_label=cr.method_label)
+                               entries=cr.entries_for(selected_date), is_admin=is_admin, method_label=cr.method_label,
+                               today_date=today_local(), today=cr.today_status(), accepted=cr.accepted_days(),
+                               mm_accounts=cr.authorised_mobile_accounts())
 
     if request.method == "POST" and request.form.get("action") == "accept":
         if not is_admin:
@@ -454,19 +456,24 @@ def session_close():
             row, st = cr.save_reconciliation(
                 selected_date, current_user, form.physical_cash_counted.data,
                 mobile_raw=request.form.get("mobile_money_held"), banked_raw=request.form.get("banked_direct"),
-                paid_out_raw=request.form.get("paid_out"), notes=form.notes.data)
+                paid_out_raw=request.form.get("paid_out"), notes=form.notes.data,
+                org_mobile_raw=request.form.get("mobile_money_org"), org_account=request.form.get("mobile_money_org_account"))
         except cr.ReconcileError as exc:
             db.session.rollback()
             flash(str(exc), "danger")
             return render()
         db.session.commit()
-        others = (row.mobile_money_held or 0) + (row.banked_direct or 0) + (row.paid_out or 0)
-        flash(f"Daily close saved: {row.status.value}{' (cash count only)' if others else ''}.", "success")
+        others = (row.mobile_money_org or 0) + (row.banked_direct or 0) + (row.paid_out or 0)
+        # With money in other places the cash count alone says little, so the full result is in the messages below.
+        flash("Daily close saved." if others else f"Daily close saved: {row.status.value}.", "success")
         if st.status in cr.RESOLVED:
             flash("This date is now fully accounted for.", "success")
         else:
             flash(f"Still to account for on this date: {st.label.lower()}"
                   + (f" (UGX {st.outstanding:,} outstanding)." if st.outstanding else "."), "warning")
+            if st.personal:
+                flash(f"UGX {st.personal:,} is still in a personal wallet. It is not counted as accounted for until it is moved "
+                      "to an organisation account, banked or counted into the safe.", "warning")
         return redirect(url_for("collections.session_close", date=selected_date.isoformat()))
 
     return render()

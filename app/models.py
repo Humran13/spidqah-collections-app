@@ -356,7 +356,12 @@ class CollectionSession(db.Model):
 
     # Where the day's money is accounted for, besides physical_cash_counted. All declared by the user, never
     # pre-filled. NULL = nothing recorded. Reconciliation notes only: no figure elsewhere reads these.
+    # mobile_money_held = money still in a PERSONAL Mobile Money wallet. It is written down for follow-up but is NOT
+    # counted as accounted for: only the organisation's authorised accounts, the safe, the bank and an authorised
+    # disbursement secure money.
     mobile_money_held = db.Column(db.Integer, nullable=True)
+    mobile_money_org = db.Column(db.Integer, nullable=True)                 # in an authorised organisation Mobile Money account
+    mobile_money_org_account = db.Column(db.String(120), nullable=True)     # which authorised account (a name from Settings)
     banked_direct = db.Column(db.Integer, nullable=True)
     paid_out = db.Column(db.Integer, nullable=True)
     reconciled_expected = db.Column(db.Integer, nullable=True)   # the day's total when the user last reconciled it
@@ -364,6 +369,11 @@ class CollectionSession(db.Model):
     reconciled_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
     variance_accepted_amount = db.Column(db.Integer, nullable=True)   # signed (accounted - expected) an Admin accepted
     variance_accepted_reason = db.Column(db.String(300), nullable=True)
+    variance_accepted_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    variance_accepted_at = db.Column(db.DateTime, nullable=True)
+    # Fingerprint of the day's ACTIVE entries (who, how much, how paid, which record) when last reconciled, so a
+    # change that leaves the total the same (another contributor, another method, a replaced entry) is still seen.
+    reconciled_fingerprint = db.Column(db.String(64), nullable=True)
 
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -371,6 +381,7 @@ class CollectionSession(db.Model):
 
     created_by = db.relationship("User", foreign_keys=[created_by_id])
     reconciled_by = db.relationship("User", foreign_keys=[reconciled_by_id])
+    variance_accepted_by = db.relationship("User", foreign_keys=[variance_accepted_by_id])
 
     @property
     def grand_total(self):

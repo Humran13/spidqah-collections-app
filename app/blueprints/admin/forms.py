@@ -36,6 +36,10 @@ class UnlockForm(FlaskForm):
 class SettingsForm(FlaskForm):
     org_name = StringField("Organization name", validators=[DataRequired(), Length(max=150)])
     go_live_date = DateField("Go-live date", validators=[DataRequired()])
+    org_mobile_money_accounts = TextAreaField(
+        "Organisation Mobile Money accounts (one per line)", validators=[Optional(), Length(max=1500)],
+        description="Only money held in one of these accounts can be counted as accounted for on the Daily Close. "
+                    "A collector's own wallet does not belong here.")
 
 
 class MergeContributorForm(FlaskForm):

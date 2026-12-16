@@ -32,7 +32,7 @@
   <h1>{{ org_name }} Collections</h1>
   <h2>Daily Reconciliation Report</h2>
   <div class="meta">Period: <strong>{{ period }}</strong><br>
-    Generated {{ now_label }}. Physical cash closings only - not the bank position.</div>
+    Generated {{ now_label }}. Complete reconciliation: cash counted, authorised organisation Mobile Money, bank deposits and authorised disbursements. Money in personal wallets is not counted. Not the bank position.</div>
 
   <table>
     <thead>
@@ -43,7 +43,12 @@
         <th class="num">Sunday</th>
         <th class="num">Expected</th>
         <th class="num">Physical</th>
+        <th class="num">Org. Mobile Money</th>
+        <th class="num">Banked</th>
+        <th class="num">Paid out</th>
+        <th class="num">Accounted for</th>
         <th class="num">Difference</th>
+        <th class="num">Personal wallet (not counted)</th>
         <th>Status</th>
         <th>Closed by</th>
         <th>Closed at</th>
@@ -59,14 +64,19 @@
         <td class="num">{{ r.sunday | ugx }}</td>
         <td class="num">{{ r.expected | ugx }}</td>
         <td class="num">{{ r.physical | ugx }}</td>
+        <td class="num">{{ r.mobile | ugx }}</td>
+        <td class="num">{{ r.banked | ugx }}</td>
+        <td class="num">{{ r.paid_out | ugx }}</td>
+        <td class="num">{{ r.accounted | ugx }}</td>
         <td class="num">{{ r.difference | sugx }}</td>
-        <td>{{ r.status | title }}</td>
+        <td class="num">{{ r.personal | ugx }}</td>
+        <td>{{ r.status_label if r.accepted or r.changed else (r.status | title) }}{% if r.accepted %}<br>{{ r.accepted_by }}: {{ r.accepted_reason }}{% endif %}</td>
         <td>{{ r.closed_by or "-" }}</td>
         <td>{{ r.closed_at | localtime("%d %b %Y, %I:%M %p") }}</td>
         <td>{{ r.notes }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="11">No Daily Closes in this period.</td></tr>
+      <tr><td colspan="16">No Daily Closes in this period.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -76,7 +86,12 @@
     <tr><td>Days closed</td><td class="num">{{ summary.days }}</td></tr>
     <tr><td>Total expected</td><td class="num">{{ summary.expected | ugx }}</td></tr>
     <tr><td>Total physical counted</td><td class="num">{{ summary.physical | ugx }}</td></tr>
+    <tr><td>Total accounted for</td><td class="num">{{ summary.accounted | ugx }}</td></tr>
     <tr><td>Net difference</td><td class="num">{{ summary.net_difference | sugx }}</td></tr>
+    <tr><td>Still in personal wallets (not counted)</td><td class="num">{{ summary.personal | ugx }}</td></tr>
+    <tr><td>Accepted by Admin (days)</td><td class="num">{{ summary.accepted }}</td></tr>
+    <tr><td>Accepted difference (still on record)</td><td class="num">{{ summary.accepted_difference | sugx }}</td></tr>
+    <tr><td>Changed after reconciling (days)</td><td class="num">{{ summary.changed }}</td></tr>
     <tr><td>Balanced</td><td class="num">{{ summary.balanced }}</td></tr>
     <tr><td>Short</td><td class="num">{{ summary.short }}</td></tr>
     <tr><td>Over</td><td class="num">{{ summary.over }}</td></tr>
