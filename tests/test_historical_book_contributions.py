@@ -17,7 +17,7 @@ from app.extensions import db as _db
 from app.models import (CollectionType, ContributionTransaction, HistoricalBookEntry, TransactionStatus)
 from app.services import historical_book as hb
 from app.services import mukululo_migration as mm
-from app.services.mukululo_statement import build_statement_for, build_statements, migration_incomplete
+from app.services.mukululo_statement import PRINT_NOTE, build_statement_for, build_statements, migration_incomplete
 from tests.conftest import login
 from tests.test_historical_book import TODAY, raw
 from tests.test_mukululo_migration import (ABBAS_AMOUNT, ABBAS_NAMES, ABBAS_ROWS, KATETE_NAMES, LIVE_ABBAS, Y, accounting,
@@ -154,7 +154,12 @@ class TestProvisionalMarking:
                     f"/contributors/{aid}/historical-book"):
             assert "PROVISIONAL" in client.get(url).data.decode(), url
         for url in (f"/reports/mukululo-statement/{aid}/pdf?year=2026", "/reports/agm-statements/pdf?year=2026"):
-            assert "PROVISIONAL" in pdf_text(client, url), url
+            text = " ".join(pdf_text(client, url).split())
+            assert PRINT_NOTE in text, url                       # discreet note, not the warning box
+            assert "PROVISIONAL" not in text, url
+        # Printed HTML pages carry the discreet note; the warning box stays screen-only.
+        html = client.get(f"/reports/mukululo-statement/{aid}?year=2026").data.decode()
+        assert PRINT_NOTE in html and 'class="provisional-notice no-print"' in html
         assert build_statement_for(people["abbas"], *Y).provisional
 
     def test_not_marked_once_finalized(self, client, db, admin_user, book, people):
@@ -167,7 +172,9 @@ class TestProvisionalMarking:
         for url in (f"/reports/mukululo-statement/{aid}?year=2026", "/reports/agm-statements?year=2026&show=1",
                     f"/contributors/{aid}/historical-book"):
             assert "PROVISIONAL" not in client.get(url).data.decode(), url
-        assert "PROVISIONAL" not in pdf_text(client, f"/reports/mukululo-statement/{aid}/pdf?year=2026")
+        text = " ".join(pdf_text(client, f"/reports/mukululo-statement/{aid}/pdf?year=2026").split())
+        assert "PROVISIONAL" not in text and PRINT_NOTE not in text
+        assert PRINT_NOTE not in client.get(f"/reports/mukululo-statement/{aid}?year=2026").data.decode()
 
     def test_not_marked_when_switched_off_or_never_used(self, client, app, db, admin_user, people):
         assert not migration_incomplete()                                              # nothing imported

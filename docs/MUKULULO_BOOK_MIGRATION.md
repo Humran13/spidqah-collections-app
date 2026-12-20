@@ -67,7 +67,9 @@ rule, so no data migration or re-import is needed). Every contributor profile ha
 **Historical Book Contributions** page (raw names, dates, amounts, historical / live /
 combined subtotals, count; Admins get a link to manage assignments while the migration is
 open). Statements, PDFs and AGM statements made while the migration is open are marked
-**PROVISIONAL**; the mark disappears on finalization (or with
+**PROVISIONAL** on screen (printed and PDF reports carry the discreet note "Report based
+on recorded contributions to date; historical records may be incomplete." instead); the
+mark disappears on finalization (or with
 `MUKULULO_MIGRATION_ENABLED=0`). No live transaction is created and no official total,
 banking, cash or reconciliation figure is touched.
 

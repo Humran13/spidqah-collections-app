@@ -84,6 +84,8 @@ def migration_incomplete() -> bool:
 
 PROVISIONAL_NOTE = ("PROVISIONAL - the Mukululo book migration is not complete yet. Some historical book "
                     "contributions may not be attributed to contributors, so this report may be missing amounts.")
+# Discreet wording used on printed/PDF reports instead of the on-screen warning box.
+PRINT_NOTE = "Report based on recorded contributions to date; historical records may be incomplete."
 
 
 @dataclass

@@ -21,7 +21,7 @@ from reportlab.platypus import (
     Paragraph, Spacer, Table, TableStyle,
 )
 
-from app.services.mukululo_statement import PROVISIONAL_NOTE, period_label
+from app.services.mukululo_statement import PRINT_NOTE, period_label
 
 GREEN = colors.HexColor("#1f4e3d")
 GREEN_SOFT = colors.HexColor("#eef4f1")
@@ -97,6 +97,7 @@ def _styles():
                                             "leading": 13, "textColor": GREEN}),
         "name": ParagraphStyle("name", **{**base, "fontName": "Helvetica-Bold", "fontSize": 19, "leading": 23}),
         "muted": ParagraphStyle("muted", **{**base, "textColor": MUTED, "fontSize": 9}),
+        "note": ParagraphStyle("note", **{**base, "textColor": MUTED, "fontSize": 7.5, "leading": 10}),
         "cell": ParagraphStyle("cell", **{**base, "fontSize": 9, "leading": 11.5}),
         "cell_r": ParagraphStyle("cell_r", **{**base, "fontSize": 9, "leading": 11.5, "alignment": TA_RIGHT}),
         "th": ParagraphStyle("th", **{**base, "fontName": "Helvetica-Bold", "fontSize": 8.5,
@@ -142,13 +143,9 @@ def _kpi(label, value, st, big=False):
 def _statement_story(stmt, app_name, logo_bytes, st, width, index):
     story = [_Mark(index), _header(app_name, logo_bytes, st, width), Spacer(1, 7 * mm)]
     if getattr(stmt, "provisional", False):
-        note = Table([[Paragraph(f"<b>{escape(PROVISIONAL_NOTE)}</b>", st["cell"])]], colWidths=[width])
-        note.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor("#b45309")),
-                                  ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fff7e6")),
-                                  ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                                  ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
-        story.append(note)
-        story.append(Spacer(1, 3 * mm))
+        # Discreet printed note (no warning box) while the book migration is open.
+        story.append(Paragraph(escape(PRINT_NOTE), st["note"]))
+        story.append(Spacer(1, 2 * mm))
     story.append(Paragraph(escape(stmt.contributor.name), st["name"]))
     story.append(Paragraph(f"Reporting period: {escape(period_label(stmt.start, stmt.end))}", st["muted"]))
     story.append(Spacer(1, 5 * mm))
